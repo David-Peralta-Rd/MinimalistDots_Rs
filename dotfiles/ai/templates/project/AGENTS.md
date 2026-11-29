@@ -48,6 +48,12 @@
 - Ejecutar `cargo update` o `cargo add` salvo que la tarea lo pida; commitear `target/`.
 - Ejecutar `docker build`, `docker compose up` ni instalaciones salvo que la tarea lo pida.
 - Dejar un proceso en primer plano.
+- Dejar una función, clase o cambio nuevo sin su archivo `.md` de documentación viva (ver "Regla de Documentación Viva").
+
+## Regla de Documentación Viva (Obligatoria)
+- **Por cada función, clase o cambio nuevo:** Antes de dar por terminada la tarea, crea o actualiza un archivo `<nombre>.md` junto al archivo de código (o en la carpeta del módulo) usando la estructura de `docs/templates/unidad.md`.
+- **Contenido mínimo del `.md`:** Qué hace, a qué otros archivos/módulos se conecta (entradas/salidas) y cómo se usa.
+- **Para ti (el agente):** Cuando vayas a modificar código existente, lee PRIMERO estos `.md` locales en lugar de escanear todo el árbol o abusar de MCPs para ahorrar contexto.
 
 ## Cómo trabajas (modo delegado)
 Trabajas sin supervisión: nadie contesta preguntas mientras corres. Decide con lo que dicen tu tarjeta, el README del módulo y este archivo; si algo no está claro, para y repórtalo.
@@ -59,6 +65,6 @@ Trabajas sin supervisión: nadie contesta preguntas mientras corres. Decide con 
 5. Escribe un plan de máximo 3 líneas y continúa sin esperar respuesta.
 6. Implementa respetando los límites entre módulos, nombres explícitos y tipos estrictos; rutas y opciones solo desde el kernel. Luego corre la verificación de la tarjeta y los comandos de este archivo. No releas archivos que ya leíste; usa las opciones de salida corta de cada comando.
 7. Antes de cerrar, verifica (hasta 3 iteraciones) la estructura de módulos, la coherencia de Dockerfiles/docker-compose (servicios, redes, volúmenes, entrypoints) y las conexiones (humo de importación, URLs/puertos desde el kernel, healthchecks). Si algo falla, corrige y reintenta; si persiste, PARA y reporta el comando exacto y su salida.
-8. Si cambiaste comportamiento, actualiza los documentos que la tarjeta lista (README, unidad, STACK o DATA del módulo; Unreleased del CHANGELOG) y corre `docs-check --write`.
+8. Por cada función, clase o cambio nuevo: antes de dar por terminada la tarea, crea o actualiza un archivo `<nombre>.md` junto al archivo de código (o en la carpeta del módulo) usando la estructura de `docs/templates/unidad.md` (qué hace, a qué archivos/módulos se conecta —entradas/salidas— y cómo se usa). También actualiza los documentos que la tarjeta lista (README, unidad, STACK o DATA del módulo; Unreleased del CHANGELOG) y corre `docs-check --write`. Al modificar código existente, lee PRIMERO estos `.md` locales en lugar de escanear todo el árbol o abusar de MCPs para ahorrar contexto.
 9. No hagas commit ni push, no instales dependencias salvo que la tarea lo pida, no edites `tasks.md` ni tarjetas.
 10. Responde en 10 líneas como máximo: ID, archivos cambiados, resultado de cada comando (ok / falla) y dudas o decisiones tomadas. No pegues código ni el diff: lo reviso con git.
