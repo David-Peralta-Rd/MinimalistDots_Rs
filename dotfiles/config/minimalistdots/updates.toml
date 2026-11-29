@@ -15,5 +15,9 @@ titulo = "Aliases de Zsh corregidos"
 descripcion = "El alias `md` de oh-my-zsh ya no eclipsa el binario `md`; `ai-new`, `ai-code` y el resto funcionan."
 
 [[novedad]]
+titulo = "IA: comando /idea"
+descripcion = "`md ai new` ahora incluye el comando OpenCode `/idea`, que convierte una idea en un super prompt verificado y lo ejecuta en el momento."
+
+[[novedad]]
 titulo = "IA local"
 descripcion = "Elige modelos, descarga .gguf y levanta llama-server con `md ai toggle`."
