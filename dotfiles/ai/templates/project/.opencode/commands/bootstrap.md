@@ -7,12 +7,14 @@ Lee `REQUIREMENTS.md` y ejecuta el skill `project-architect`.
 
 Si faltan datos, pídelos brevemente y actualiza `REQUIREMENTS.md`.
 
-Luego:
-1. Genera o actualiza `SPEC.md`, ADRs, `ARCHITECTURE.md`, datos, seguridad, árbol `src/` y `tasks.md`.
-2. Usa `improve-codebase-architecture` para validar la estructura.
-3. Usa `tdd` para definir el primer test de aceptación.
-4. Usa `code-review` para revisar los documentos generados.
-5. Resume cambios y próximos pasos.
+Luego, **en secuencia y con un solo agente** (sin subagentes ni tareas en paralelo):
+1. Ejecuta `project-architect`: genera o actualiza `SPEC.md`, ADRs, `ARCHITECTURE.md`, datos, seguridad, árbol `src/` y `tasks.md`.
+2. Genera el esqueleto y el generador de módulos (ver abajo).
+3. Usa `tdd` para definir y escribir solo el primer test de aceptación.
+4. Corre una sola pasada de verificación rápida (ver abajo).
+5. Resume cambios y próximos pasos en pocas líneas.
+
+`improve-codebase-architecture` y `code-review` NO se ejecutan en `/bootstrap` (lanzan subagentes pesados en paralelo). Son comandos opcionales y manuales para cierre de hitos; menciónalos solo como siguiente paso sugerido.
 
 ## Generar escalabilidad (nuevo-modulo)
 
@@ -27,29 +29,18 @@ Tras definir la arquitectura y stack, genera el generador de módulos adaptado:
    ```
    (o equivalente para el stack) para que `uv run nuevo-modulo NOMBRE` funcione.
 4. Documenta el comando en `AGENTS.md` (Comandos y Skills).
-5. Ejecuta una prueba: `uv run nuevo-modulo ejemplo` y luego elimina el módulo de prueba, o al menos `--help`, y verifica que `docs-check` + humo de importacion pasen.
+5. Prueba solo `uv run nuevo-modulo --help` (la verificación completa va en la pasada rápida final).
 
 No hagas commit.
 
-## Verificación post-generación (obligatoria, 2-3 revisiones)
+## Verificación rápida (una sola pasada)
 
-Antes de cerrar, ejecuta las siguientes verificaciones en bucle (máximo 3 iteraciones; si alguna falla, corrige y repite):
+Ejecuta UN comando encadenado con `&&` y salida corta (`-q`, `--tb=short`), sin bucles de 2–3 revisiones:
 
-1. **Estructura y módulos**
-   - Revisa que cada módulo tenga `public.py`/`public.ts` como interfaz pública y que no haya imports cruzados no declarados en `ARCHITECTURE.md`.
-   - Ejecuta `docs-check` (y `docs-check --write` si aplica) y el linter de dependencias de módulos.
-   - Confirma que no existan `utils/`, `helpers/`, `common/` ni lógica de negocio fuera de su módulo.
+`docs-check --write && <linter de dependencias de módulos> && <humo de importación> && docker compose config -q` (y `-f docker-compose.dev.yml config -q` si existe)
 
-2. **Dockerfiles y docker-compose**
-   - Revisa cada `Dockerfile` y su par `Dockerfile.dev` (si existe) para que el entrypoint, puertos, variables de entorno y volúmenes sean coherentes entre dev y prod.
-   - Ejecuta `docker compose config` (y `docker compose -f docker-compose.dev.yml config` si aplica) para validar sintaxis y resolución de servicios.
-   - Verifica que los nombres de servicios, redes y volúmenes referenciados en `docker-compose*.yml` existan y coincidan con los usados en los Dockerfiles.
+Cubre: módulos con `public.py`/`public.ts` sin imports cruzados no declarados en `ARCHITECTURE.md`; sin `utils/`, `helpers/`, `common/`; Dockerfiles y compose coherentes dev/prod; conexiones desde `kernel/settings.py` sin imports rotos.
 
-3. **Conexiones y humo**
-   - Ejecuta el humo de importación del proyecto (p. ej. `python -c "import src"` o el comando equivalente del stack) para detectar imports rotos.
-   - Verifica las conexiones a base de datos/servicios externos (URLs, credenciales desde `kernel/settings.py`, puertos) y que los healthchecks (si existen) apunten a endpoints reales.
-   - Levanta los contenedores en modo dry-run si el entorno lo permite; si no, valida al menos que `docker compose up --no-start` no falle.
-
-4. **Cierre**
-   - Si tras 3 iteraciones persiste un fallo, PARA y reporta el comando exacto y su salida, sin forzar el cierre.
-   - Solo marca el bootstrap como completo cuando las 3 verificaciones pasen en una misma iteración.
+- Si algo falla, corrige y reejecuta solo el paso fallido; no repitas lo que ya pasó. Máximo 2 reintentos.
+- Si persiste, PARA y reporta el comando exacto y su salida, sin forzar el cierre.
+- No hagas commit.
