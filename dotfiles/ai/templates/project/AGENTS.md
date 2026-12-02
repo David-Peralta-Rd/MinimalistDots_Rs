@@ -69,10 +69,3 @@ Trabajas sin supervisión: nadie contesta preguntas mientras corres. Decide con 
 8. Por cada archivo fuente principal o módulo nuevo/modificado (no por función ni cambio menor): crea o actualiza su `.md` según "Regla de Documentación Viva" (máximo 80–120 líneas: propósito, contrato, dependencias, invariantes, qué NO hacer). Actualiza también los documentos que la tarjeta lista (README, unidad, STACK o DATA del módulo; Unreleased del CHANGELOG) y corre `docs-check --write`. Al modificar código existente, lee PRIMERO estos `.md` locales en lugar de escanear el árbol o abusar de MCPs.
 9. No hagas commit ni push, no instales dependencias salvo que la tarea lo pida, no edites `tasks.md` ni tarjetas.
 10. Responde en 10 líneas como máximo: ID, archivos cambiados, resultado de cada comando (ok / falla) y dudas o decisiones tomadas. No pegues código ni el diff: lo reviso con git.
-
-## Ahorro de tokens (DeepSeek)
-- Modelos DeepSeek (se activan con `md ai code` → ☁ DeepSeek): `flash-medio` (build), `pro-alto` (plan/arquitectura), `flash-bajo` (verify/docs), `flash-sin-pensar` (títulos). Cambia de modelo con `/models`, no escalando por costumbre: Pro solo para diseño, depuración difícil o revisión final.
-- Una tarea por sesión; `/new` al cambiar de módulo. Sesiones largas = más contexto reenviado en cada turno.
-- No edites AGENTS.md ni cambies de modelo a mitad de sesión: rompe la caché de prefijo (el acierto en caché cuesta ~50x menos).
-- Pide cambios concretos con rutas; evita "revisa todo el proyecto". Lee primero los `.md` locales del módulo.
-- Salida de comandos siempre corta (`-q`, `--tb=short`, `| head -n 40`).

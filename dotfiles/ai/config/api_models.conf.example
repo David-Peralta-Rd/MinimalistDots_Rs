@@ -18,6 +18,5 @@
 Anthropic Claude Sonnet|anthropic/claude-sonnet-4-5||ANTHROPIC_API_KEY
 OpenAI GPT|openai/gpt-5||OPENAI_API_KEY
 OpenRouter Qwen3 Coder|openrouter/qwen/qwen3-coder||OPENROUTER_API_KEY
-DeepSeek Flash (medio)|deepseek/flash-medio||DEEPSEEK_API_KEY
-DeepSeek Pro (alto)|deepseek/pro-alto||DEEPSEEK_API_KEY
+# DeepSeek (endpoint propio)|deepseek/deepseek-chat|https://api.deepseek.com/v1|DEEPSEEK_API_KEY
 # llama.cpp en otro PC|remoto/qwen|http://192.168.1.50:8080/v1|
