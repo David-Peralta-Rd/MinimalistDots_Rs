@@ -2034,7 +2034,8 @@ fn new_project(
     println!();
     println!("siguiente:");
     println!("  1) llévalo a tu Project de Claude (modo PLANEAR) y pega aquí SPEC.md y tasks.md");
-    println!("  2) cd {} && md ai code", name);
+    println!("  2) cd {} && md ai code   (☁ DeepSeek o modelo local)", name);
+    println!("     DeepSeek necesita {DEEPSEEK_KEY_ENV} exportada o `opencode auth login`.");
     Ok(())
 }
 
@@ -2069,6 +2070,64 @@ fn replace_in_md(dir: &Path, from: &str, to: &str) {
 }
 
 // ==============================================================================
+// DEEPSEEK (vía OpenCode; el proveedor y los alias viven en `opencode.json` del
+// proyecto, plantilla `templates/project/opencode.json`)
+// ==============================================================================
+
+const DEEPSEEK_KEY_ENV: &str = "DEEPSEEK_API_KEY";
+
+/// Config en línea para OpenCode (`OPENCODE_CONFIG_CONTENT`, pisa al proyecto y
+/// al global solo en ESTA sesión): enruta agentes y comandos a los alias de
+/// DeepSeek. `pro_in_plan`: Pro en `plan` y `/bootstrap`; si no, todo en Flash.
+/// El modelo local y `~/.config/opencode/opencode.json` no se tocan.
+fn deepseek_session_config(pro_in_plan: bool) -> String {
+    let heavy = if pro_in_plan { "pro-alto" } else { "flash-medio" };
+    format!(
+        r#"{{"model":"deepseek/flash-medio","small_model":"deepseek/flash-sin-pensar","agent":{{"build":{{"model":"deepseek/flash-medio"}},"plan":{{"model":"deepseek/{heavy}"}}}},"command":{{"idea":{{"model":"deepseek/flash-medio"}},"bootstrap":{{"model":"deepseek/{heavy}"}},"verify":{{"model":"deepseek/flash-bajo"}},"doc-funcion":{{"model":"deepseek/flash-bajo"}},"nuevo-modulo":{{"model":"deepseek/flash-bajo"}}}}}}"#
+    )
+}
+
+fn data_dir() -> PathBuf {
+    std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+}
+
+/// ¿Hay clave de DeepSeek? (variable de entorno o `opencode auth login`).
+fn deepseek_key_available() -> bool {
+    if std::env::var_os(DEEPSEEK_KEY_ENV).is_some_and(|value| !value.is_empty()) {
+        return true;
+    }
+    std::fs::read_to_string(data_dir().join("opencode/auth.json"))
+        .is_ok_and(|text| text.contains("\"deepseek\""))
+}
+
+/// Abre OpenCode con DeepSeek para esta sesión (sin cambiar el modelo local).
+fn code_deepseek(pro_in_plan: bool, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    if !deepseek_key_available() {
+        eprintln!(
+            "falta la clave de DeepSeek: exporta {DEEPSEEK_KEY_ENV}=... en ~/.zshrc o ejecuta `opencode auth login` y elige DeepSeek."
+        );
+        return Ok(());
+    }
+    if !Path::new("opencode.json").is_file() && !Path::new(".opencode/opencode.json").is_file() {
+        eprintln!(
+            "aviso: este directorio no tiene opencode.json (¿proyecto anterior a la plantilla DeepSeek?); copia el de {}/templates/project/.",
+            ai_home().display()
+        );
+    }
+    if is_running(&big_pid_file()) {
+        println!("nota: el modelo local sigue ocupando RAM; libérala con `md ai stop`.");
+    }
+    let status = Command::new("opencode")
+        .args(args)
+        .env("OPENCODE_CONFIG_CONTENT", deepseek_session_config(pro_in_plan))
+        .status()?;
+    std::process::exit(status.code().unwrap_or(0));
+}
+
+// ==============================================================================
 // CODE (abre OpenCode con el modelo elegido)
 // ==============================================================================
 fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -2084,6 +2143,11 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // Build labels for local models
     let mut labels: Vec<String> = Vec::new();
     let mut refs: Vec<String> = Vec::new();
+    // DeepSeek (API vía OpenCode): primero, para que Enter elija la recomendada.
+    labels.push("☁ DeepSeek · Flash medio (build) + Pro alto (plan)  [recomendado]".to_owned());
+    refs.push("ds:mixed".to_owned());
+    labels.push("☁ DeepSeek · solo Flash medio (el más económico)".to_owned());
+    refs.push("ds:flash".to_owned());
     for entry in entries.iter().filter(|e| e.local) {
         labels.push(entry.label.clone());
         refs.push(entry.reference.clone());
@@ -2112,6 +2176,9 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let reference = &refs[idx];
+    if let Some(mode) = reference.strip_prefix("ds:") {
+        return code_deepseek(mode == "mixed", args);
+    }
     if reference.is_empty() {
         // free
         // remove model if points to llamacpp
@@ -2192,6 +2259,19 @@ mod tests {
         assert!(!is_non_first_split("modelo-00001-of-00005.gguf"));
         assert!(is_non_first_split("modelo-00002-of-00005.gguf"));
         assert!(!is_non_first_split("modelo.gguf"));
+    }
+
+    #[test]
+    fn deepseek_config_routes_models() {
+        let mixed = deepseek_session_config(true);
+        let flash = deepseek_session_config(false);
+        assert!(mixed.contains(r#""plan":{"model":"deepseek/pro-alto"}"#));
+        assert!(flash.contains(r#""plan":{"model":"deepseek/flash-medio"}"#));
+        assert!(!flash.contains("pro-alto"));
+        for cfg in [&mixed, &flash] {
+            assert_eq!(cfg.matches('{').count(), cfg.matches('}').count());
+            assert!(cfg.contains(r#""small_model":"deepseek/flash-sin-pensar""#));
+        }
     }
 
     #[test]
