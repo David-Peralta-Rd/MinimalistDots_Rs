@@ -1705,72 +1705,209 @@ fn model_alias(reference: &str) -> String {
     md_core::friendly_name(reference)
 }
 
+fn default_opencode_config() -> serde_json::Value {
+    serde_json::json!({
+        "$schema": "https://opencode.ai/config.json",
+        "update": "notify",
+        "share": "disabled",
+        "model": "opencode-go/deepseek-v4.1-flash-medio",
+        "providers": {
+            "opencode-go": {
+                "models": {
+                    "deepseek-v4.1-flash-medio": {
+                        "modelID": "deepseek-v4.1-flash",
+                        "name": "DeepSeek Flash (medio)",
+                        "settings": { "reasoningEffort": "medium" }
+                    },
+                    "deepseek-v4.1-flash-bajo": {
+                        "modelID": "deepseek-v4.1-flash",
+                        "name": "DeepSeek Flash (bajo)",
+                        "settings": { "reasoningEffort": "low" }
+                    },
+                    "deepseek-v4.1-flash-sin-pensar": {
+                        "modelID": "deepseek-v4.1-flash",
+                        "name": "DeepSeek Flash (sin razonar)",
+                        "settings": { "reasoningEffort": "none" }
+                    },
+                    "deepseek-v4-pro-alto": {
+                        "modelID": "deepseek-v4-pro",
+                        "name": "DeepSeek Pro (alto)",
+                        "settings": { "reasoningEffort": "high" }
+                    }
+                }
+            }
+        },
+        "compaction": {
+            "auto": true,
+            "buffer": 20000
+        },
+        "instructions": ["AGENTS.md"],
+        "permissions": [
+            { "action": "read", "resource": "*", "effect": "allow" },
+            { "action": "read", "resource": "*.lock", "effect": "deny" },
+            { "action": "read", "resource": "*lock.json", "effect": "deny" },
+            { "action": "read", "resource": "*.env", "effect": "deny" },
+            { "action": "read", "resource": "**/.venv/**", "effect": "deny" },
+            { "action": "read", "resource": "**/node_modules/**", "effect": "deny" },
+            { "action": "read", "resource": "**/target/**", "effect": "deny" },
+            { "action": "read", "resource": "**/dist/**", "effect": "deny" },
+            { "action": "shell", "resource": "*", "effect": "ask" },
+            { "action": "shell", "resource": "git status *", "effect": "allow" },
+            { "action": "shell", "resource": "git diff *", "effect": "allow" },
+            { "action": "shell", "resource": "ls *", "effect": "allow" },
+            { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+            { "action": "shell", "resource": "git push *", "effect": "deny" },
+            { "action": "shell", "resource": "git commit *", "effect": "deny" }
+        ],
+        "watcher": {
+            "ignore": [
+                "**/.venv/**",
+                "**/node_modules/**",
+                "**/target/**",
+                "**/dist/**",
+                "**/__pycache__/**",
+                "**/.git/**"
+            ]
+        }
+    })
+}
+
+fn llamacpp_provider(id: &str, port: u16, ctx: usize) -> serde_json::Value {
+    serde_json::json!({
+        "package": "aisdk:@ai-sdk/openai-compatible",
+        "name": "llama.cpp (local)",
+        "settings": { "baseURL": format!("http://127.0.0.1:{}/v1", port) },
+        "models": {
+            (id): {
+                "name": id,
+                "limit": { "context": ctx, "output": 4096 }
+            }
+        }
+    })
+}
+
+fn write_opencode_config(path: &Path, value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut content = serde_json::to_string_pretty(value)?;
+    content.push('\n');
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, content)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+fn read_opencode_config(path: &Path) -> serde_json::Value {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .filter(|v: &serde_json::Value| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+fn ensure_default_opencode_config(path: &Path, local: Option<(&str, u16, usize)>) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    let mut config = if path.exists() {
+        read_opencode_config(path)
+    } else {
+        default_opencode_config()
+    };
+
+    if !config.is_object() {
+        config = default_opencode_config();
+    }
+
+    config["$schema"] = serde_json::json!("https://opencode.ai/config.json");
+
+    // Normalizar claves v1 -> v2 cuando sea seguro.
+    if config.get("providers").is_none() {
+        if let Some(p) = config.get("provider").cloned() {
+            config["providers"] = p;
+            config.as_object_mut().unwrap().remove("provider");
+        }
+    }
+    if config.get("permissions").is_none() {
+        if config.get("permission").is_some() {
+            // Mantener permission v1 tal cual si no podemos convertir con seguridad;
+            // opencode lo acepta, pero preferimos no romperlo.
+        }
+    }
+
+    // Ensure opencode-go defaults exist without clobbering unrelated user config.
+    let defaults = default_opencode_config();
+    for key in ["update", "share", "compaction", "instructions", "permissions", "watcher"] {
+        if config.get(key).is_none() {
+            // No pisar autoupdate/permission v1 si ya existen.
+            if key == "update" && config.get("autoupdate").is_some() {
+                continue;
+            }
+            if key == "permissions" && config.get("permission").is_some() {
+                continue;
+            }
+            config[key] = defaults[key].clone();
+        }
+    }
+
+    if config.get("providers").and_then(|v| v.as_object()).is_none() {
+        config["providers"] = serde_json::json!({});
+    }
+    let providers = config["providers"].as_object_mut().unwrap();
+    if !providers.contains_key("opencode-go") {
+        providers.insert(
+            "opencode-go".to_owned(),
+            defaults["providers"]["opencode-go"].clone(),
+        );
+    } else {
+        // Merge missing default opencode-go models only.
+        let default_models = defaults["providers"]["opencode-go"]["models"].clone();
+        let entry = providers.get_mut("opencode-go").unwrap();
+        if entry.get("models").and_then(|v| v.as_object()).is_none() {
+            entry["models"] = serde_json::json!({});
+        }
+        if let Some(models) = entry.get_mut("models").and_then(|v| v.as_object_mut()) {
+            if let Some(def_models) = default_models.as_object() {
+                for (k, v) in def_models {
+                    models.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+    }
+
+    match local {
+        Some((id, port, ctx)) => {
+            let providers = config["providers"].as_object_mut().unwrap();
+            providers.insert("llamacpp".to_owned(), llamacpp_provider(id, port, ctx));
+            config["model"] = serde_json::json!(format!("llamacpp/{id}"));
+        }
+        None => {
+            // No local model: keep opencode-go as default if model is missing or points to llamacpp.
+            let model = config.get("model").and_then(|v| v.as_str()).unwrap_or("");
+            if model.is_empty() || model.starts_with("llamacpp/") {
+                config["model"] = serde_json::json!("opencode-go/deepseek-v4.1-flash-medio");
+            }
+        }
+    }
+
+    write_opencode_config(path, &config)?;
+    Ok(config)
+}
+
 fn config() -> Result<(), Box<dyn std::error::Error>> {
     let env = load_models_env();
-    if env.chat_model.is_empty() {
-        eprintln!("define CHAT_MODEL en {}", models_env_path().display());
-        return Ok(());
-    }
-    let id = model_alias(&env.chat_model);
     let path = opencode_config_path();
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if !path.exists() {
-        let content = format!(
-            r#"{{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {{
-    "llamacpp": {{
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "llama.cpp (local)",
-      "options": {{ "baseURL": "http://127.0.0.1:{}/v1" }},
-      "models": {{
-        "{}": {{
-          "name": "{}",
-          "limit": {{ "context": {}, "output": 4096 }}
-        }}
-      }}
-    }}
-  }}
-}}"#,
-            env.chat_port, id, id, env.chat_ctx
-        );
-        std::fs::write(&path, content)?;
-        println!("creado {}", path.display());
-        return Ok(());
-    }
-    // If jq available, update; else print hint.
-    if command_exists("jq") {
-        // Use oc_set_local logic via jq
-        let ctx = env.chat_ctx;
-        let url = format!("http://127.0.0.1:{}/v1", env.chat_port);
-        let filter = r#".["$schema"] //= "https://opencode.ai/config.json" | if ((.model // "") | startswith("llamacpp/")) then del(.model) else . end | .provider.llamacpp = {npm:"@ai-sdk/openai-compatible",name:"llama.cpp (local)",options:{baseURL:$url},models:{($id):{name:$id,limit:{context:$ctx,output:4096}}}}"#;
-        let tmp = std::env::temp_dir().join("opencode.json.tmp");
-        let status = Command::new("jq")
-            .args([
-                "--arg",
-                "id",
-                &id,
-                "--arg",
-                "url",
-                &url,
-                "--argjson",
-                "ctx",
-                &ctx.to_string(),
-                filter,
-                path.to_str().unwrap_or(""),
-            ])
-            .output()?;
-        if status.status.success() {
-            std::fs::write(&tmp, &status.stdout)?;
-            let _ = std::fs::rename(&tmp, &path);
-            println!("actualizado el proveedor 'llamacpp' en {}", path.display());
-        } else {
-            eprintln!("jq falló; {} quedó intacto.", path.display());
-        }
+    let local = if env.chat_model.is_empty() {
+        None
     } else {
-        eprintln!("{} ya existe y falta jq para actualizarlo.", path.display());
+        let id = model_alias(&env.chat_model);
+        Some((id, env.chat_port, env.chat_ctx as usize))
+    };
+
+    let existed = path.exists();
+    let _ = ensure_default_opencode_config(&path, local.as_ref().map(|(id, port, ctx)| (id.as_str(), *port, *ctx)))?;
+    if existed {
+        println!("actualizado {}", path.display());
+    } else {
+        println!("creado {}", path.display());
     }
     Ok(())
 }
@@ -2113,22 +2250,10 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let reference = &refs[idx];
     if reference.is_empty() {
-        // free
-        // remove model if points to llamacpp
+        // Otro proveedor/modelo: quitar el default local y volver al default opencode-go.
         let path = opencode_config_path();
-        if path.exists() && command_exists("jq") {
-            let filter =
-                r#"if ((.model // "") | startswith("llamacpp/")) then del(.model) else . end"#;
-            let out = Command::new("jq").arg(filter).arg(&path).output()?;
-            if out.status.success() {
-                let tmp = std::env::temp_dir().join("oc.json.tmp");
-                let _ = std::fs::write(&tmp, &out.stdout);
-                let _ = std::fs::rename(&tmp, &path);
-            }
-        }
-        // reload
+        let _ = ensure_default_opencode_config(&path, None);
         let _ = Command::new("opencode").arg("reload").status();
-        // exec opencode with args
         let status = Command::new("opencode").args(args).status()?;
         std::process::exit(status.code().unwrap_or(0));
     }
@@ -2151,32 +2276,9 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         // wait
         let _ = wait_ready(chat_port, &big_pid_file());
     }
-    // set local model in opencode (select=1)
-    if command_exists("jq") {
-        let path = opencode_config_path();
-        let url = format!("http://127.0.0.1:{}/v1", chat_port);
-        let filter = r#".["$schema"] //= "https://opencode.ai/config.json" | .model = ("llamacpp/" + $id) | .provider.llamacpp = {npm:"@ai-sdk/openai-compatible",name:"llama.cpp (local)",options:{baseURL:$url},models:{($id):{name:$id,limit:{context:$ctx,output:4096}}}}"#;
-        let out = Command::new("jq")
-            .args([
-                "--arg",
-                "id",
-                &name,
-                "--arg",
-                "url",
-                &url,
-                "--argjson",
-                "ctx",
-                &chat_ctx.to_string(),
-                filter,
-                path.to_str().unwrap_or(""),
-            ])
-            .output()?;
-        if out.status.success() {
-            let tmp = std::env::temp_dir().join("oc.json.tmp");
-            let _ = std::fs::write(&tmp, &out.stdout);
-            let _ = std::fs::rename(&tmp, &path);
-        }
-    }
+    // set local model in opencode config (v2) and launch.
+    let path = opencode_config_path();
+    let _ = ensure_default_opencode_config(&path, Some((&name, chat_port, chat_ctx as usize)));
     let _ = Command::new("opencode").arg("reload").status();
     let status = Command::new("opencode").args(args).status()?;
     std::process::exit(status.code().unwrap_or(0));
