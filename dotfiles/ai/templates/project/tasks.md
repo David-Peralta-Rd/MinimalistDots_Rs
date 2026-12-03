@@ -1,13 +1,13 @@
 # tasks — __PROJECT__
 
-Lanzar: `opencode run --agent builder "Haz la tarea Txx de tasks.md"`
+Lanzar: `claude -p "Haz la tarea Txx de tasks.md"`
 
 Etiquetas: **[YO]** = aprendo o decido yo (diseño, seguridad, base de datos). **[DELEGAR]** = mecánica; la hace el agente y yo reviso el diff.
 Cada tarea: menos de 2 horas, toca un solo módulo y como máximo 3 archivos fuente más sus pruebas y documentos.
 
 | ID | Hito | Tipo | Nivel | Depende | Módulo | Título | Estado |
 |----|------|------|-------|---------|--------|--------|--------|
-| T01 | 0 | [YO] | 3 | — | — | Activar el esqueleto andante desde la terminal de OpenCode | pendiente |
+| T01 | 0 | [YO] | 3 | — | — | Activar el esqueleto andante desde la terminal de Claude Code | pendiente |
 | T02 | 0 | [YO] | 3 | T01 | — | Revisar entrypoints, Dockerfiles, cli.py, lockfile y amenazas | pendiente |
 
 Convenciones:

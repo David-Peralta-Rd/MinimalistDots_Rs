@@ -1,6 +1,6 @@
 # Skills — __PROJECT__
 
-Los skills viven en `.agents/skills/` (espejo en `.opencode/skills/`).
+Los skills viven en `.agents/skills/` (espejo en `.claude/skills/`).
 
 Skills instalados por defecto al crear el proyecto:
 - `project-architect` (local): lee `REQUIREMENTS.md` y genera el diseño completo.
@@ -12,7 +12,7 @@ Skills instalados por defecto al crear el proyecto:
 
 Flujo recomendado:
 1. Llena `REQUIREMENTS.md`.
-2. Ejecuta `/bootstrap` en OpenCode.
+2. Ejecuta `/bootstrap` en Claude Code.
 3. Revisa y ajusta.
 4. Continúa con las tareas de `tasks.md`.
 

@@ -21,7 +21,7 @@
 - Idea a super prompt: `/idea <idea en bruto>` (convierte la idea en un super prompt verificado y la ejecuta ahora)
 
 ## Skills
-- Skills instalados en `.agents/skills/` (espejo en `.opencode/skills/`).
+- Skills instalados en `.agents/skills/` (espejo en `.claude/skills/`).
 - `find-skills` viene instalado por defecto para descubrir e instalar más skills.
 - Detalle y convenciones: `docs/SKILLS.md`.
 - Actualizar: `npx skills update`. No edites a mano los `SKILL.md` instalados.

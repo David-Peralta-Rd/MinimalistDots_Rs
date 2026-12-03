@@ -1,0 +1,31 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(uv run pytest:*)",
+      "Bash(uv run ruff:*)",
+      "Bash(uv run mypy:*)",
+      "Bash(uv run nuevo-modulo:*)",
+      "Bash(uv run python tools/:*)",
+      "Bash(docker compose config:*)"
+    ],
+    "ask": [
+      "Bash(git commit:*)",
+      "Bash(git push:*)",
+      "Bash(docker build:*)",
+      "Bash(docker compose up:*)"
+    ],
+    "deny": [
+      "Read(./uv.lock)",
+      "Read(./Cargo.lock)",
+      "Read(./.venv/**)",
+      "Read(./dist/**)",
+      "Read(./target/**)",
+      "Read(./**/alembic/versions/**)",
+      "Read(./.env)",
+      "Read(./src/.env)"
+    ]
+  }
+}
