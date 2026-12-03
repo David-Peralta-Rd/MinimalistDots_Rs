@@ -1,4 +1,4 @@
-"""Paso: IA para desarrollo (bk8_ai.sh). Plantillas, models.env y OpenCode."""
+"""Paso: IA para desarrollo (bk8_ai.sh). Plantillas, models.env, Claude Code y OpenCode."""
 
 import shutil
 
@@ -44,7 +44,13 @@ def run(ctx: Context) -> None:
         shutil.copy2(api_example, api_conf)
         print(ctx.t("ai.api_creado"), api_conf)
 
-    # OpenCode: repos oficiales y, si no está, el AUR. Un fallo no detiene nada.
+    # Claude Code (herramienta por defecto de `ai-code`): instalador nativo oficial.
+    claude_local = ctx.paths.home / ".local" / "bin" / "claude"
+    if not shutil.which("claude") and not claude_local.is_file() and not ctx.dry_run:
+        if not ctx.run_ok(["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]):
+            print(ctx.t("ai.claude_fallo"))
+
+    # OpenCode (modelos locales): repos oficiales y, si no está, el AUR. Un fallo no detiene nada.
     if not shutil.which("opencode") and not ctx.dry_run:
         if not ctx.run_ok(["paru", "-S", "--needed", "--noconfirm", "opencode"]):
             ctx.run_ok(["paru", "-S", "--needed", "--noconfirm", "opencode-bin"])

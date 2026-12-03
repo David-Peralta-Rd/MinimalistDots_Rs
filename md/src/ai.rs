@@ -74,7 +74,7 @@ pub enum AiCommand {
         #[arg(short = 'd', long)]
         desc: Option<String>,
     },
-    /// Pregunta qué modelo usar y abre OpenCode.
+    /// Pregunta qué herramienta usar (Claude Code u OpenCode) y la abre.
     Code {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -2023,7 +2023,7 @@ fn new_project(
     // replace __PROJECT__
     replace_in_md(&dir, "__PROJECT__", name);
 
-    // Instala la skill base `find-skills` (y la espeja para OpenCode).
+    // Instala las skills base (y las espeja para OpenCode y Claude Code).
     if command_exists("npx") {
         // Skills por defecto para nuevos proyectos.
         let defaults: &[(&str, &str)] = &[
@@ -2074,20 +2074,23 @@ fn new_project(
         eprintln!("aviso: npx no está instalado; se usa la copia de la plantilla para las skills.");
     }
     let agents_skills = dir.join(".agents/skills");
-    let opencode_dir = dir.join(".opencode");
-    let opencode_skills = opencode_dir.join("skills");
     if agents_skills.is_dir() {
-        let _ = std::fs::create_dir_all(&opencode_dir);
-        if !opencode_skills.exists() {
-            #[cfg(unix)]
-            {
-                if std::os::unix::fs::symlink("../.agents/skills", &opencode_skills).is_err() {
-                    let _ = copy_dir_all(&agents_skills, &opencode_skills);
+        // Espejos para cada herramienta: OpenCode y Claude Code.
+        for tool_dir_name in [".opencode", ".claude"] {
+            let tool_dir = dir.join(tool_dir_name);
+            let tool_skills = tool_dir.join("skills");
+            let _ = std::fs::create_dir_all(&tool_dir);
+            if !tool_skills.exists() {
+                #[cfg(unix)]
+                {
+                    if std::os::unix::fs::symlink("../.agents/skills", &tool_skills).is_err() {
+                        let _ = copy_dir_all(&agents_skills, &tool_skills);
+                    }
                 }
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = copy_dir_all(&agents_skills, &opencode_skills);
+                #[cfg(not(unix))]
+                {
+                    let _ = copy_dir_all(&agents_skills, &tool_skills);
+                }
             }
         }
     }
@@ -2115,7 +2118,7 @@ fn new_project(
         return Ok(());
     }
     println!("creado ./{}/ (rama main, primer commit hecho)", name);
-    println!("skills: .agents/skills (find-skills instalado) + espejo .opencode/skills");
+    println!("skills: .agents/skills (find-skills instalado) + espejos .opencode/skills y .claude/skills");
 
     if local {
         println!("modo --local: sin repo en GitHub.");
@@ -2206,9 +2209,87 @@ fn replace_in_md(dir: &Path, from: &str, to: &str) {
 }
 
 // ==============================================================================
-// CODE (abre OpenCode con el modelo elegido)
+// CODE (Claude Code por defecto; OpenCode para modelos locales)
 // ==============================================================================
+
+/// Instalador oficial (nativo) de Claude Code.
+const CLAUDE_INSTALL_CMD: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+
+fn claude_bin() -> Option<PathBuf> {
+    if command_exists("claude") {
+        return Some(PathBuf::from("claude"));
+    }
+    // El instalador nativo lo deja aquí; puede no estar aún en el PATH.
+    let local = home_dir().join(".local/bin/claude");
+    local.is_file().then_some(local)
+}
+
+/// `ai-code [claude|opencode] [args…]`: sin herramienta explícita pregunta cuál usar.
 fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let (forced, rest): (Option<&str>, &[String]) = match args.first().map(String::as_str) {
+        Some("claude") => (Some("claude"), args.get(1..).unwrap_or(&[])),
+        Some("opencode") => (Some("opencode"), args.get(1..).unwrap_or(&[])),
+        _ => (None, args),
+    };
+    let tool = match forced {
+        Some(tool) => tool.to_owned(),
+        None => {
+            let claude_label = "Claude Code  (suscripción Pro)".to_owned();
+            let labels = vec![
+                claude_label.clone(),
+                "OpenCode  (modelos locales u otros proveedores)".to_owned(),
+            ];
+            match choose("¿Qué herramienta usar?", &labels) {
+                Some(choice) if choice == claude_label => "claude".to_owned(),
+                Some(_) => "opencode".to_owned(),
+                None => {
+                    println!("cancelado.");
+                    return Ok(());
+                }
+            }
+        }
+    };
+    if tool == "claude" {
+        code_claude(rest)
+    } else {
+        code_opencode(rest)
+    }
+}
+
+/// Abre Claude Code (lo instala antes si falta y el usuario acepta).
+fn code_claude(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let bin = match claude_bin() {
+        Some(bin) => bin,
+        None => {
+            let install_label = "Instalar Claude Code ahora".to_owned();
+            let labels = vec![install_label.clone(), "Cancelar".to_owned()];
+            if choose("Claude Code no está instalado", &labels).as_deref() != Some(install_label.as_str()) {
+                println!("cancelado. Instálalo a mano con: {CLAUDE_INSTALL_CMD}");
+                return Ok(());
+            }
+            let installed = Command::new("sh")
+                .args(["-c", CLAUDE_INSTALL_CMD])
+                .status()
+                .is_ok_and(|status| status.success());
+            match claude_bin() {
+                Some(bin) if installed => bin,
+                _ => {
+                    eprintln!("no se pudo instalar Claude Code. Prueba a mano: {CLAUDE_INSTALL_CMD}");
+                    return Ok(());
+                }
+            }
+        }
+    };
+    // Usa la suscripción: una ANTHROPIC_API_KEY exportada cobraría a la API.
+    let status = Command::new(bin)
+        .args(args)
+        .env_remove("ANTHROPIC_API_KEY")
+        .status()?;
+    std::process::exit(status.code().unwrap_or(0));
+}
+
+/// Pregunta qué modelo usar y abre OpenCode (modelos locales u otros proveedores).
+fn code_opencode(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if !command_exists("opencode") {
         eprintln!("opencode no está instalado (sudo pacman -S opencode).");
         return Ok(());

@@ -1,4 +1,8 @@
 [[novedad]]
+titulo = "IA: Claude Code por defecto"
+descripcion = "`ai-code` ahora pregunta si abrir Claude Code o OpenCode (`ai-code claude` / `ai-code opencode` saltan la pregunta). El instalador instala Claude Code y `ai-new` espeja las skills en `.claude/skills`."
+
+[[novedad]]
 titulo = "IA: skills y bootstrap de proyectos"
 descripcion = "`md ai new` ahora instala skills por defecto (project-architect, find-skills, tdd, code-review, architecture, debugging) y crea `REQUIREMENTS.md` + `/bootstrap` para generar SPEC, arquitectura, tareas y primer test automáticamente."
 

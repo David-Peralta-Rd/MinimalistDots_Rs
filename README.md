@@ -5,7 +5,7 @@ Dotfiles para Hyprland sobre CachyOS/Arch con una capa de desarrollo asistido po
 ## Características
 
 - **Entorno de escritorio**: Hyprland + QuickShell (QML) para menús, notificaciones, reloj y OSD. Waybar sustituido por `md` (un único binario) y QuickShell como capa visual.
-- **IA local**: `md ai` levanta modelos con llama.cpp (`llama-server`) y los expone con una API compatible con OpenAI + tool calling. Mide rendimiento real con `llama-bench` y conecta OpenCode al modelo local.
+- **IA local**: `md ai` levanta modelos con llama.cpp (`llama-server`) y los expone con una API compatible con OpenAI + tool calling. Mide rendimiento real con `llama-bench` y conecta OpenCode al modelo local. `ai-code` pregunta si abrir Claude Code (suscripción Pro) u OpenCode (modelos locales).
 - **Plantillas**: `AGENTS.md`, `SPEC.md` y `tasks.md` que separan lo que escribo yo de lo que delego al agente, con revisión humana de cada cambio.
 - **Instalador modular** en Python (uv) con pasos ordenados, menús fuzzy y 7 idiomas (es, en, fr, pt, de, it, zh). Catálogos TOML en `lang/`.
 - **Servicios en Lua** para Hyprland (reloj, notificaciones, bienvenida, etc.) y windowrules con `hyprland.lib.rules`.
@@ -20,7 +20,7 @@ Dotfiles para Hyprland sobre CachyOS/Arch con una capa de desarrollo asistido po
 | `md notify …` | Servidor de notificaciones, historial, no-molestar |
 | `md record snip/monitor/toggle` | Grabación de pantalla (área o completa) |
 | `md shot …` | Capturas (pantalla, área, congelado, OCR, QR) |
-| `md ai …` | IA local: modelos, servidores, diagnóstico, OpenCode |
+| `md ai …` | IA local: modelos, servidores, diagnóstico; `ai-code` abre Claude Code u OpenCode |
 | `md pomodoro …` | Temporizador de concentración/descanso |
 | `md clip` / `md volume` / `md process` | Portapapeles, OSD de volumen, gestor de procesos |
 | `md clock` | Reloj de escritorio persistente |
