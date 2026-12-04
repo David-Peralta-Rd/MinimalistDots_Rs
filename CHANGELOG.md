@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) · [SemVer](https://semver.org/lang/es/).
 
 ## [Unreleased]
+### Changed
+- Plantilla de proyectos IA: las tareas `[YO]` pasan a `[GUIADA]` (el agente ejecuta, explica y demuestra; la persona decide y confirma), con el comando nuevo `/guiada <ID>`.
 ### Added
 - Estructura base: `installer/` (uv), `md/`, `md-core/`, `md-ui/` (Cargo), `lang/`, `theme/`, `packages.toml`.
 - Descubrimiento automático de pasos con `ORDER`; contrato `import-linter` de independencia.

@@ -9,4 +9,4 @@
 - Pruebas de aceptación: <ruta del archivo de pruebas y casos>
 - Verificación (agente): <un comando no interactivo>
 - Documentación a actualizar: <archivos exactos>
-- Revisión [YO]: <lo que solo el humano puede comprobar; vacío si no hay>
+- Revisión humana: <lo que solo el humano puede decidir o comprobar; vacío si no hay>

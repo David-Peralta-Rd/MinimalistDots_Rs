@@ -18,6 +18,7 @@
 - Levantar dev: `cd src && docker compose -f docker-compose.dev.yml up --build`
 - Rust (si aplica): `cargo fmt --check`, `cargo clippy`, `cargo test`
 - Nuevo modulo: `uv run nuevo-modulo <nombre>` (o `python tools/nuevo_modulo.py <nombre>`)
+- Tarea guiada: `/guiada <ID>` (el agente ejecuta, explica y demuestra; el humano decide y confirma)
 - Idea a super prompt: `/idea <idea en bruto>` (convierte la idea en un super prompt verificado y la ejecuta ahora)
 
 ## Skills
@@ -56,11 +57,19 @@
 - **Contenido (denso y conciso, máximo 80–120 líneas):** propósito; interfaz pública/contrato (entradas, salidas, errores); dependencias (módulos/servicios/eventos a los que se conecta); invariantes; qué NO hacer al modificar. Prioriza contratos y conexiones sobre prosa; ejemplo mínimo solo si aclara el contrato.
 - **Para ti (el agente):** Cuando vayas a modificar código existente, lee PRIMERO estos `.md` locales en lugar de escanear todo el árbol o abusar de MCPs. Deben bastar para entender la pieza sin releer el código.
 
+## Reparto de trabajo
+El humano orquesta: decide, cuestiona y verifica. El agente ejecuta. Ninguna tarea le pide al humano escribir código ni configuración; solo lo que exige su identidad o sus secretos (login, credenciales).
+- `[DELEGAR]`: modo delegado.
+- `[GUIADA]`: modo guiado, solo en sesión interactiva con `/guiada <ID>`. Si no puedes preguntar, para y repórtalo.
+
+## Cómo trabajas (modo guiado)
+Manda `/guiada`. Valen los límites de este archivo, con dos cambios: paras a esperar al humano en cada punto de control, y puedes levantar servicios o instalar lo que la tarjeta pida si él lo aprueba (deja detenido lo que levantes).
+
 ## Cómo trabajas (modo delegado)
 Trabajas sin supervisión: nadie contesta preguntas mientras corres. Decide con lo que dicen tu tarjeta, el README del módulo y este archivo; si algo no está claro, para y repórtalo.
 
 1. Lee SOLO tu tarjeta `docs/tasks/<ID>.md` y los documentos o secciones que cita. No explores el árbol ni leas SPEC.md entero.
-2. Haz únicamente la tarea que te pidan por ID, solo si es [DELEGAR] y sus dependencias figuran como hechas en `tasks.md`.
+2. Haz únicamente la tarea que te pidan por ID, solo si es [DELEGAR] (las [GUIADA] van por el modo guiado) y sus dependencias figuran como hechas en `tasks.md`.
 3. Toca SOLO los archivos que lista la tarjeta. Si necesitas otro, para y dilo.
 4. Las pruebas de aceptación de la tarjeta son la especificación. Si no existen o no fallan antes de implementar, para y repórtalo (salvo que tu rol sea escribirlas). Nunca cambies una prueba para que pase.
 5. Escribe un plan de máximo 3 líneas y continúa sin esperar respuesta.

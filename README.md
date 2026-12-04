@@ -6,7 +6,7 @@ Dotfiles para Hyprland sobre CachyOS/Arch con una capa de desarrollo asistido po
 
 - **Entorno de escritorio**: Hyprland + QuickShell (QML) para menús, notificaciones, reloj y OSD. Waybar sustituido por `md` (un único binario) y QuickShell como capa visual.
 - **IA local**: `md ai` levanta modelos con llama.cpp (`llama-server`) y los expone con una API compatible con OpenAI + tool calling. Mide rendimiento real con `llama-bench` y conecta OpenCode al modelo local. `ai-code` pregunta si abrir Claude Code (suscripción Pro) u OpenCode (modelos locales).
-- **Plantillas**: `AGENTS.md`, `SPEC.md` y `tasks.md` que separan lo que escribo yo de lo que delego al agente, con revisión humana de cada cambio.
+- **Plantillas**: `AGENTS.md`, `SPEC.md` y `tasks.md` que separan las tareas delegadas de las guiadas (`/guiada`): el agente ejecuta ambas; en las guiadas explica y demuestra, y la persona decide y confirma. Revisión humana de cada cambio.
 - **Instalador modular** en Python (uv) con pasos ordenados, menús fuzzy y 7 idiomas (es, en, fr, pt, de, it, zh). Catálogos TOML en `lang/`.
 - **Servicios en Lua** para Hyprland (reloj, notificaciones, bienvenida, etc.) y windowrules con `hyprland.lib.rules`.
 - **Herramientas incluidas**: grabador de pantalla (gpu-screen-recorder), capturas con grimblast, OCR/QR, portapapeles, pomodoro, gestión de procesos, cambio de idioma en vivo, bienvenida en el primer arranque.

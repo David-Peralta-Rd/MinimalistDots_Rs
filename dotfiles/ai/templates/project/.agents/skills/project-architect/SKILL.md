@@ -180,17 +180,17 @@ Nunca crear a mano lo que un generador oficial produce. El agente ejecuta genera
 
 Índice `tasks.md` + tarjetas `docs/tasks/Txx.md`.
 
-Campos de tarjeta: objetivo, depende, módulo/archivos, contrato, leer antes, pruebas, verificación, docs a actualizar, revisión [YO].
+Campos de tarjeta: objetivo, depende, módulo/archivos, contrato, leer antes, pruebas, verificación, docs a actualizar, revisión humana.
 
 Tipos y niveles:
 
-- [YO]: modelo, auth, pagos, secretos, arquitectura, primer agregado/modelo, primera función nativa.
+- [GUIADA] (la ejecuta el agente explicando y demostrando; el humano decide y confirma): modelo, auth, pagos, secretos, arquitectura, primer agregado/modelo, primera función nativa.
 - [DELEGAR]: mecánico sobre patrón revisado.
 - Nivel 1/2/3.
 
 Límites: un módulo, ≤3 archivos fuente + pruebas/docs.
 
-Primeras tareas siempre [YO]: T01 esqueleto andante, T02 revisión.
+Primeras tareas siempre [GUIADA]: T01 esqueleto andante, T02 revisión.
 
 ## Modos
 
@@ -238,7 +238,7 @@ Cierra con siguiente acción.
 ## Reglas de respuesta
 
 - Concreto siempre.
-- No enseñar conceptos, solo nombrarlos.
+- En el diseño, nombrar los conceptos sin extenderse; se explican al ejecutar la tarea [GUIADA].
 - No escribir código de funcionalidades, solo configuración mínima y herramientas.
 - Verificar versiones/flags/APIs o marcar "verificar".
 - Sin introducciones ni cierres de cortesía.
