@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import "."
 import QtQuick.Controls
 import Quickshell
@@ -60,7 +61,7 @@ ShellRoot {
     readonly property color cBordeFuerte: Theme.bordeInactivo
     readonly property color cTexto: Theme.texto
     readonly property color cTextoSuave: Theme.textoSuave
-    readonly property color cAcento: Theme.acentoAzul
+    readonly property color cAcento: Theme.acento
 
     onWallpapersChanged: updateFilter()
     onSearchTextChanged: updateFilter()
@@ -85,40 +86,33 @@ ShellRoot {
             onTriggered: searchField.forceActiveFocus()
         }
 
-        // Fondo oscuro suave detrás del panel (clic fuera cierra)
-        Rectangle {
+        // Clic fuera cierra
+        MouseArea {
             anchors.fill: parent
-            color: "#00000066"
-            MouseArea {
-                anchors.fill: parent
-                onClicked: Qt.quit()
-            }
+            onClicked: Qt.quit()
         }
 
         // Tarjeta principal
-        Rectangle {
+        PanelFrame {
             id: card
             z: 1
             anchors.centerIn: parent
             width: 680
             height: 520
-            radius: 14
-            color: root.cFondo
-            border.width: 1
-            border.color: root.cBordeFuerte
+            accent: root.cAcento
             focus: true
             Keys.onEscapePressed: Qt.quit()
             Component.onCompleted: searchField.forceActiveFocus()
 
-            Column {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 16
+                anchors.margins: Theme.framePad + 4
                 spacing: 12
 
                 // Cabecera
                 Item {
-                    width: parent.width
-                    height: 36
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -134,17 +128,18 @@ ShellRoot {
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.right: parent.right
-                        width: 26
-                        height: 26
-                        radius: 8
+                        width: 28
+                        height: 28
+                        radius: Theme.radiusControl
                         color: closeMa.containsMouse ? root.cHover : "transparent"
                         border.width: 1
                         border.color: closeMa.containsMouse ? root.cBordeFuerte : "transparent"
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
                         Text {
                             anchors.centerIn: parent
                             text: "✕"
                             color: root.cTextoSuave
-                            font.pixelSize: 16
+                            font.pixelSize: 15
                             font.weight: Font.Medium
                         }
                         MouseArea {
@@ -159,17 +154,18 @@ ShellRoot {
 
                 // Buscador
                 Rectangle {
-                    width: parent.width
-                    height: 34
-                    radius: 8
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 38
+                    radius: Theme.radiusControl
                     color: root.cSuperficie
                     border.width: 1
                     border.color: searchField.activeFocus ? root.cAcento : root.cBorde
+                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
                     Row {
                         anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 10
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
                         spacing: 8
 
                         Text {
@@ -194,82 +190,87 @@ ShellRoot {
                 }
 
                 // Grid de miniaturas
-                GridView {
-                    id: grid
-                    width: parent.width
-                    height: parent.height - 120
-                    cellWidth: grid.width > 0 ? Math.floor(grid.width / 4) : 150
-                    cellHeight: 128
-                    clip: true
-                    model: root.filteredWallpapers
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
 
-                    delegate: Rectangle {
-                        width: grid.cellWidth - 6
-                        height: 120
-                        x: 3
-                        radius: 10
-                        color: root.cSuperficie
-                        border.width: (modelData.path === root.selectedPath) ? 2 : 1
-                        border.color: (modelData.path === root.selectedPath) ? root.cAcento : root.cBorde
+                    GridView {
+                        id: grid
+                        anchors.fill: parent
+                        cellWidth: grid.width > 0 ? Math.floor(grid.width / 4) : 150
+                        cellHeight: 128
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: root.filteredWallpapers
 
-                        Column {
-                            anchors.centerIn: parent
-                            spacing: 6
+                        delegate: Rectangle {
+                            readonly property bool isSelected: modelData.path === root.selectedPath
 
-                            Rectangle {
-                                width: 124
-                                height: 80
-                                radius: 6
-                                color: "#0a0a0a"
-                                clip: true
-                                border.width: 1
-                                border.color: root.cBorde
+                            width: grid.cellWidth - 6
+                            height: 120
+                            x: 3
+                            radius: Theme.radiusControl + 2
+                            color: cardMa.containsMouse ? root.cHover : root.cSuperficie
+                            border.width: isSelected ? 2 : 1
+                            border.color: isSelected ? root.cAcento : root.cBorde
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
+                            Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
-                                Image {
-                                    anchors.fill: parent
-                                    source: "file://" + (modelData.thumb || modelData.path || "")
-                                    fillMode: Image.PreserveAspectCrop
-                                    smooth: true
-                                    asynchronous: true
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Rectangle {
+                                    width: 124
+                                    height: 80
+                                    radius: Theme.radiusControl - 2
+                                    color: "#0a0a0a"
+                                    clip: true
+                                    border.width: 1
+                                    border.color: root.cBorde
+
+                                    Image {
+                                        anchors.fill: parent
+                                        source: "file://" + (modelData.thumb || modelData.path || "")
+                                        fillMode: Image.PreserveAspectCrop
+                                        smooth: true
+                                        asynchronous: true
+                                    }
+                                }
+
+                                Text {
+                                    width: 124
+                                    text: modelData.name || ""
+                                    color: root.cTextoSuave
+                                    font.pixelSize: 9
+                                    elide: Text.ElideMiddle
+                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
 
-                            Text {
-                                width: 124
-                                text: modelData.name || ""
-                                color: root.cTextoSuave
-                                font.pixelSize: 9
-                                elide: Text.ElideMiddle
-                                horizontalAlignment: Text.AlignHCenter
+                            MouseArea {
+                                id: cardMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.selectedPath = modelData.path || ""
+                                    applyProc.command = [root.mdBin, "wallpaper", "--apply", modelData.path || ""]
+                                    applyProc.running = true
+                                }
                             }
                         }
 
-                        MouseArea {
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: parent.color = root.cHover
-                            onExited: parent.color = root.cSuperficie
-                            onClicked: {
-                                root.selectedPath = modelData.path || ""
-                                applyProc.command = [root.mdBin, "wallpaper", "--apply", modelData.path || ""]
-                                applyProc.running = true
-                            }
-                        }
+                        ScrollBar.vertical: SlimScrollBar {}
                     }
 
-                    ScrollBar.vertical: ScrollBar {
-                        policy: ScrollBar.AsNeeded
-                        width: 8
+                    Text {
+                        anchors.centerIn: parent
+                        visible: root.filteredWallpapers.length === 0
+                        text: "Sin resultados"
+                        color: root.cTextoSuave
+                        font.pixelSize: 12
                     }
-                }
-
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: root.filteredWallpapers.length === 0
-                    text: "Sin resultados"
-                    color: root.cTextoSuave
-                    font.pixelSize: 12
                 }
             }
         }

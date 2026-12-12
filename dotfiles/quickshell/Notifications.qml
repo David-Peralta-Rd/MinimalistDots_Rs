@@ -57,12 +57,14 @@ ShellRoot {
 
             Repeater {
                 model: root.notifications
-                SoftCard {
+                PanelFrame {
+                    readonly property bool critical: modelData.urgency === "critical"
+
                     width: 340
-                    implicitHeight: contentCol.implicitHeight + 24
-                    softRadius: Theme.radiusCard
-                    softColor: Theme.fondo
-                    softBorder: modelData.urgency === "critical" ? Theme.acentoRojo : Theme.bordeInactivo
+                    implicitHeight: contentCol.implicitHeight + 24 + 2 * gap
+                    outerRadius: 18
+                    gap: 4
+                    accent: critical ? Theme.acentoRojo : Theme.acento
 
                     Column {
                         id: contentCol
@@ -70,13 +72,24 @@ ShellRoot {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         anchors.margins: 12
-                        spacing: 2
+                        anchors.rightMargin: 34
+                        spacing: 3
 
-                        Text {
-                            text: modelData.app || ""
-                            color: modelData.urgency === "critical" ? Theme.acentoRojo : Theme.textoSuave
-                            font.pixelSize: 10
-                            font.weight: Font.DemiBold
+                        Row {
+                            spacing: 6
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 6
+                                height: 6
+                                radius: 3
+                                color: critical ? Theme.acentoRojo : Theme.acento
+                            }
+                            Text {
+                                text: modelData.app || ""
+                                color: critical ? Theme.acentoRojo : Theme.textoSuave
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
                         }
                         Text {
                             text: modelData.summary || ""
@@ -97,15 +110,15 @@ ShellRoot {
                         Rectangle {
                             visible: (modelData.progress || -1) >= 0
                             width: parent.width
-                            height: 3
-                            radius: 1
+                            height: 4
+                            radius: 2
                             color: Theme.seleccion
 
                             Rectangle {
                                 width: parent.width * (modelData.progress || 0) / 100
                                 height: parent.height
-                                radius: 1
-                                color: modelData.urgency === "critical" ? Theme.acentoRojo : Theme.acentoVerde
+                                radius: 2
+                                color: critical ? Theme.acentoRojo : Theme.acento
                             }
                         }
                     }
@@ -114,22 +127,26 @@ ShellRoot {
                     Rectangle {
                         width: 22
                         height: 22
-                        radius: 4
+                        radius: 8
                         anchors.top: parent.top
                         anchors.right: parent.right
-                        anchors.margins: 6
-                        color: closeArea.pressed ? Theme.seleccion : "transparent"
+                        anchors.margins: 8
+                        color: closeArea.pressed ? Theme.seleccion
+                             : closeArea.containsMouse ? Theme.hover : "transparent"
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                         Text {
                             anchors.centerIn: parent
                             text: "✕"
-                            color: Theme.texto
+                            color: closeArea.containsMouse ? Theme.texto : Theme.textoSuave
                             font.pixelSize: 12
                         }
 
                         MouseArea {
                             id: closeArea
                             anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 closeProc.command = ["md", "notify", "close", String(modelData.id)]
                                 closeProc.running = true

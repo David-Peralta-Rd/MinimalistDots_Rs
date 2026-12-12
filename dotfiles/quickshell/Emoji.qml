@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
@@ -63,30 +64,21 @@ ShellRoot {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
         // Clic fuera cierra
-        Rectangle {
+        MouseArea {
             anchors.fill: parent
-            color: "#00000066"
-            MouseArea {
-                anchors.fill: parent
-                onClicked: Qt.quit()
-            }
+            onClicked: Qt.quit()
         }
 
-        Rectangle {
+        PanelFrame {
             id: card
             z: 1
             anchors.centerIn: parent
             width: 420
             height: 520
-            radius: 14
-            color: Theme.fondo
-            border.width: 1
-            border.color: searchField.activeFocus ? Theme.bordeActivo : Theme.bordeInactivo
-            clip: true
 
-            Column {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 14
+                anchors.margins: Theme.framePad + 2
                 spacing: 10
 
                 Text {
@@ -98,17 +90,20 @@ ShellRoot {
 
                 // Búsqueda
                 Rectangle {
-                    width: parent.width
-                    height: 40
-                    radius: 8
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 40
+                    radius: Theme.radiusControl
                     color: Theme.superficie
                     border.width: 1
-                    border.color: searchField.activeFocus ? Theme.bordeActivo : Theme.bordeInactivo
+                    border.color: searchField.activeFocus ? Theme.acento : Theme.bordeInactivo
+                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
                     TextField {
                         id: searchField
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
                         placeholderText: Quickshell.env("MD_EMOJI_SEARCH") || "Buscar…"
                         color: Theme.texto
                         placeholderTextColor: Theme.textoSuave
@@ -119,34 +114,19 @@ ShellRoot {
                     }
                 }
 
-                // Categorías en dos filas horizontales (sin barra desplazable)
+                // Categorías
                 Flow {
-                    width: parent.width
+                    Layout.fillWidth: true
                     spacing: 6
                     Repeater {
                         model: root.categories
-                        Rectangle {
+                        ActionButton {
                             height: 28
-                            width: catLabel.implicitWidth + 14
                             radius: 14
-                            color: root.selectedCategory === modelData.key ? Theme.seleccion : Theme.superficie
-                            border.width: 1
-                            border.color: root.selectedCategory === modelData.key ? Theme.bordeActivo : Theme.bordeInactivo
-
-                            Text {
-                                id: catLabel
-                                anchors.centerIn: parent
-                                text: modelData.label || modelData.key
-                                color: root.selectedCategory === modelData.key ? Theme.contrasteClaro : Theme.texto
-                                font.pixelSize: 11
-                                font.weight: Font.DemiBold
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.selectedCategory = modelData.key
-                            }
+                            fontSize: 11
+                            text: modelData.label || modelData.key
+                            selected: root.selectedCategory === modelData.key
+                            onClicked: root.selectedCategory = modelData.key
                         }
                     }
                 }
@@ -154,20 +134,23 @@ ShellRoot {
                 // Grid de emojis
                 GridView {
                     id: grid
-                    width: parent.width
-                    height: Math.max(120, parent.height - 170)
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     cellWidth: 64
                     cellHeight: 64
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: root.filteredEmojis()
-                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                    ScrollBar.vertical: SlimScrollBar {}
 
                     delegate: Rectangle {
                         width: 60
                         height: 60
-                        radius: 8
+                        radius: Theme.radiusControl
                         color: emojiMa.containsMouse ? Theme.hover : "transparent"
+                        border.width: emojiMa.containsMouse ? 1 : 0
+                        border.color: Theme.alpha(Theme.acento, 0.55)
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                         Column {
                             anchors.centerIn: parent

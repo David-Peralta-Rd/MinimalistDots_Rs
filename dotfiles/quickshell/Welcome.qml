@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
@@ -39,84 +40,98 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-        Rectangle {
+        PanelFrame {
             anchors.fill: parent
-            radius: Theme.radiusCard
-            color: Theme.fondo
-            border.width: Theme.borderWidth
-            border.color: Theme.bordeActivo
 
-            Column {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 24
-                spacing: 16
+                anchors.margins: 22
+                spacing: 14
 
                 Text {
-                    width: parent.width
+                    Layout.fillWidth: true
                     text: root.title
-                    color: Theme.acentoVerde
+                    color: Theme.acento
                     font.pixelSize: 32
                     font.weight: Font.ExtraBold
                     horizontalAlignment: Text.AlignHCenter
                 }
 
                 Text {
-                    width: parent.width
+                    Layout.fillWidth: true
                     text: root.subtitle
                     color: Theme.texto
                     font.pixelSize: 14
                     horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
                 }
 
                 Text {
                     text: "📦 Novedades"
-                    color: Theme.acentoAzul
+                    color: Theme.texto
                     font.pixelSize: 16
                     font.weight: Font.Bold
                 }
 
-                ScrollView {
-                    width: parent.width
-                    height: 260
-                    clip: true
+                // Novedades: panel hundido, sin tercer borde de acento
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    radius: Theme.radiusControl + 2
+                    color: Theme.superficie
+                    border.width: 1
+                    border.color: Theme.alpha(Theme.bordeInactivo, 0.7)
 
-                    Column {
-                        width: parent.width
-                        spacing: 6
-                        Repeater {
-                            model: root.changelog
-                            Text {
-                                width: parent.width
-                                text: modelData
-                                color: Theme.texto
-                                font.pixelSize: 13
-                                wrapMode: Text.Wrap
+                    ScrollView {
+                        id: changelogView
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        clip: true
+                        ScrollBar.vertical: SlimScrollBar {}
+
+                        Column {
+                            width: changelogView.availableWidth
+                            spacing: 6
+                            Repeater {
+                                model: root.changelog
+                                Text {
+                                    width: parent.width
+                                    text: modelData
+                                    color: Theme.texto
+                                    font.pixelSize: 13
+                                    wrapMode: Text.Wrap
+                                }
                             }
                         }
                     }
                 }
 
                 Row {
-                    spacing: 12
-                    anchors.horizontalCenter: parent.horizontalCenter
+                    Layout.alignment: Qt.AlignHCenter
+                    spacing: 10
 
-                    Button {
+                    ActionButton {
+                        height: 34
                         text: "🌐 " + root.labelLanguage
                         onClicked: langProc.running = true
                     }
-                    Button {
+                    ActionButton {
+                        height: 34
                         text: "⌨️ " + root.labelBinds
                         onClicked: bindsProc.running = true
                     }
-                    Button {
+                    ActionButton {
+                        height: 34
                         text: "🐙 " + root.labelGithub
                         onClicked: githubProc.running = true
                     }
-                    Button {
+                    ActionButton {
+                        height: 34
                         text: root.bienvenidaOn ? root.labelToggle : root.labelToggle
                         onClicked: toggleProc.running = true
                     }
-                    Button {
+                    ActionButton {
+                        height: 34
                         text: "🚪 " + root.labelExit
                         onClicked: Qt.quit()
                     }

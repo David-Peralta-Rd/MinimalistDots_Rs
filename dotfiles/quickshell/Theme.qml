@@ -26,12 +26,32 @@ QtObject {
     readonly property color contrasteOscuro: palette.contrasteOscuro
     readonly property color overlay: palette.overlay
 
+    // Acento principal de la interfaz (el azul del selector de wallpaper).
+    // Cambiar esta línea recolorea todos los paneles.
+    readonly property color acento: acentoAzul
+
     // Geometría compartida.
     readonly property int radiusPill: 20
     readonly property int radiusCard: 12
     readonly property int borderWidth: 1
     readonly property int spacingSmall: 4
     readonly property int spacingMedium: 8
+
+    // Marco doble: borde exterior + panel interior flotante.
+    // Radios concéntricos: interior = exterior - separación, y
+    // control = interior - padding. Así todas las curvas comparten centro.
+    readonly property int radiusFrame: 24                       // borde exterior
+    readonly property int frameGap: 6                           // hueco entre bordes
+    readonly property int radiusInner: radiusFrame - frameGap   // 18, panel flotante
+    readonly property int framePad: 10                          // margen dentro del panel
+    readonly property int radiusControl: radiusInner - framePad // 8, botones y campos
+
+    // Animaciones compartidas.
+    readonly property int animFast: 120
+    readonly property int animNormal: 160
+
+    // Color con transparencia: Theme.alpha(Theme.acentoVerde, 0.3)
+    function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
 
     // Tipografía compartida.
     readonly property string fontFamily: "monospace"

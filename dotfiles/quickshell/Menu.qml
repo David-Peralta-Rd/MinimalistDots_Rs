@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
@@ -101,20 +102,17 @@ ShellRoot {
             onClicked: root.writeResult('{"type":"cancelled"}')
         }
 
-        SoftCard {
+        PanelFrame {
             anchors.fill: parent
-            softRadius: Theme.radiusCard
-            softColor: Theme.fondo
-            softBorder: Theme.bordeActivo
 
-            Column {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 10
-                spacing: 8
+                anchors.margins: Theme.framePad
+                spacing: Theme.spacingMedium
 
                 Text {
                     visible: root.prompt !== ""
-                    width: parent.width
+                    Layout.fillWidth: true
                     text: root.prompt
                     color: Theme.textoSuave
                     font.pixelSize: 12
@@ -124,22 +122,25 @@ ShellRoot {
 
                 // Barra de búsqueda
                 Rectangle {
-                    width: parent.width
-                    height: 44
-                    radius: Theme.radiusCard
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    radius: Theme.radiusControl
                     color: Theme.superficie
                     border.width: Theme.borderWidth
-                    border.color: search.activeFocus ? Theme.bordeActivo : Theme.bordeInactivo
+                    border.color: search.activeFocus ? Theme.acento : Theme.bordeInactivo
+                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
                     Row {
                         anchors.fill: parent
                         anchors.margins: 8
+                        anchors.leftMargin: 10
                         spacing: 8
 
                         TextField {
                             id: search
                             width: parent.width - (wipeBtn.visible ? wipeBtn.width + 8 : 0)
                             height: parent.height
+                            verticalAlignment: TextInput.AlignVCenter
                             text: root.query
                             color: Theme.texto
                             placeholderTextColor: Theme.textoSuave
@@ -153,25 +154,15 @@ ShellRoot {
                             Keys.onDownPressed: { if (root.currentIndex < root.filtered.length - 1) root.currentIndex++ }
                         }
 
-                        Rectangle {
+                        ActionButton {
                             id: wipeBtn
                             visible: root.canWipe
-                            width: 106
+                            width: Math.max(106, implicitWidth)
                             height: 28
-                            radius: 4
-                            color: root.confirmWipe ? Theme.acentoRojo : Theme.seleccion
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: root.confirmWipe ? root.confirmWipeLabel : root.wipeLabel
-                                color: root.confirmWipe ? Theme.fondo : Theme.texto
-                                font.pixelSize: 12
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: root.requestWipe()
-                            }
+                            text: root.confirmWipe ? root.confirmWipeLabel : root.wipeLabel
+                            accent: Theme.acentoRojo
+                            selected: root.confirmWipe
+                            onClicked: root.requestWipe()
                         }
                     }
                 }
@@ -179,24 +170,43 @@ ShellRoot {
                 // Lista
                 ListView {
                     id: listView
-                    width: parent.width
-                    height: parent.height - 68
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     clip: true
+                    spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
                     model: root.filtered
                     currentIndex: root.currentIndex
                     onCurrentIndexChanged: root.currentIndex = currentIndex
+                    ScrollBar.vertical: SlimScrollBar {}
 
                     delegate: Rectangle {
+                        readonly property bool isCurrent: index === root.currentIndex
+
                         width: ListView.view.width
                         height: Math.max(40, label.implicitHeight + 16)
-                        radius: 4
-                        color: index === root.currentIndex ? Theme.seleccion : "transparent"
+                        radius: Theme.radiusControl
+                        color: isCurrent ? Theme.alpha(Theme.acento, 0.12) : "transparent"
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                        // Marca de acento en la fila seleccionada
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: parent.height - 16
+                            radius: 2
+                            color: Theme.acento
+                            opacity: isCurrent ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                        }
 
                         Row {
                             anchors.top: parent.top
-                            anchors.topMargin: 8
+                            anchors.topMargin: Math.max(8, Math.round((parent.height - label.implicitHeight) / 2))
                             anchors.left: parent.left
-                            anchors.leftMargin: 8
+                            anchors.leftMargin: 18
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             spacing: 8
@@ -211,9 +221,9 @@ ShellRoot {
                                 id: label
                                 width: parent.width - (modelData.icon ? 32 : 0) - (root.canDelete && index === root.currentIndex ? 34 : 0)
                                 text: modelData.label || ""
-                                color: index === root.currentIndex ? Theme.acentoVerde : Theme.texto
+                                color: isCurrent ? Theme.acento : Theme.texto
                                 font.pixelSize: 14
-                                font.weight: index === root.currentIndex ? Font.DemiBold : Font.Normal
+                                font.weight: isCurrent ? Font.DemiBold : Font.Normal
                                 wrapMode: Text.WordWrap
                                 verticalAlignment: Text.AlignVCenter
                             }
@@ -229,13 +239,14 @@ ShellRoot {
                         // Botón borrar fila
                         Rectangle {
                             visible: root.canDelete && index === root.currentIndex
-                            width: 26
-                            height: 22
-                            radius: 4
+                            width: 28
+                            height: 24
+                            radius: 6
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            color: "transparent"
+                            color: delArea.containsMouse ? Theme.alpha(Theme.acentoRojo, 0.2) : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.animFast } }
 
                             Text {
                                 anchors.centerIn: parent
@@ -244,14 +255,15 @@ ShellRoot {
                             }
 
                             MouseArea {
+                                id: delArea
                                 anchors.fill: parent
+                                hoverEnabled: true
                                 onClicked: root.deleteCurrent()
                             }
                         }
                     }
                 }
             }
-
         }
     }
 

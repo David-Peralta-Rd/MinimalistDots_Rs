@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Layouts
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
@@ -72,29 +73,30 @@ ShellRoot {
             onClicked: root.cancel()
         }
 
-        SoftCard {
+        PanelFrame {
             anchors.fill: parent
-            softRadius: Theme.radiusCard
-            softColor: Theme.fondo
-            softBorder: Theme.bordeActivo
 
-            Column {
+            ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
+                anchors.margins: Theme.framePad
+                spacing: Theme.spacingMedium
 
+                // Buscador
                 Rectangle {
-                    width: parent.width
-                    height: 40
-                    radius: Theme.radiusCard
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 42
+                    radius: Theme.radiusControl
                     color: Theme.superficie
                     border.width: Theme.borderWidth
-                    border.color: search.activeFocus ? Theme.bordeActivo : Theme.bordeInactivo
+                    border.color: search.activeFocus ? Theme.acento : Theme.bordeInactivo
+                    Behavior on border.color { ColorAnimation { duration: Theme.animFast } }
 
                     TextField {
                         id: search
                         anchors.fill: parent
-                        anchors.margins: 8
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
                         placeholderText: root.prompt
                         color: Theme.texto
                         placeholderTextColor: Theme.textoSuave
@@ -109,23 +111,42 @@ ShellRoot {
                     }
                 }
 
+                // Lista
                 ListView {
-                    width: parent.width
-                    height: parent.height - search.height - 16
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     clip: true
+                    spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
                     model: root.filtered
+                    ScrollBar.vertical: SlimScrollBar {}
+
                     delegate: Rectangle {
                         width: ListView.view.width
                         height: 40
+                        radius: Theme.radiusControl
                         color: mouseArea.containsMouse ? Theme.hover : "transparent"
-                        radius: Theme.radiusCard
                         border.width: mouseArea.containsMouse ? Theme.borderWidth : 0
-                        border.color: mouseArea.containsMouse ? Theme.bordeActivo : "transparent"
+                        border.color: Theme.alpha(Theme.acento, 0.55)
+                        Behavior on color { ColorAnimation { duration: Theme.animFast } }
+
+                        // Marca de acento al pasar el cursor
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 3
+                            height: parent.height - 16
+                            radius: 2
+                            color: Theme.acento
+                            opacity: mouseArea.containsMouse ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: Theme.animFast } }
+                        }
 
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
-                            anchors.leftMargin: 12
+                            anchors.leftMargin: 18
                             spacing: 10
 
                             Image {
@@ -152,7 +173,6 @@ ShellRoot {
                     }
                 }
             }
-
         }
     }
 

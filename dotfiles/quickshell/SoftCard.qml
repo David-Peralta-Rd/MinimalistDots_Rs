@@ -1,7 +1,8 @@
 import QtQuick
 import "."
 
-// Tarjeta con borde suave (glow sutil) para Launcher/Menu/Notifications.
+// Tarjeta con doble borde (el interior queda dentro de los límites, sin recortes).
+// Para paneles nuevos usa PanelFrame; esta se mantiene por compatibilidad.
 Rectangle {
     id: root
 
@@ -17,11 +18,11 @@ Rectangle {
     antialiasing: true
     smooth: true
 
-    // Borde exterior difuso.
+    // Segundo borde flotante, concéntrico (radio = exterior - 4).
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -3
-        radius: root.softRadius + 3
+        anchors.margins: 4
+        radius: Math.max(0, root.softRadius - 4)
         color: "transparent"
         border.width: 1
         border.color: root.softGlow

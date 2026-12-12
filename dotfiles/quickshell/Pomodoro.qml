@@ -93,8 +93,8 @@ ShellRoot {
     // ---------- tarjeta pequeña (concentración o descanso minimizado) ----------
     PanelWindow {
         visible: root.phase === "focus" || root.collapsed
-        implicitWidth: 90
-        implicitHeight: 50
+        implicitWidth: 124
+        implicitHeight: 64
         color: "transparent"
 
         anchors.bottom: true
@@ -107,28 +107,31 @@ ShellRoot {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.exclusiveZone: 0
 
-        Rectangle {
+        PanelFrame {
             anchors.fill: parent
-            color: Theme.fondo
+            outerRadius: 18
+            gap: 4
+            active: !root.paused
             opacity: root.workHovered ? 1.0 : 0.3
-            radius: Theme.radiusCard
-            border.width: Theme.borderWidth
-            border.color: Theme.bordeInactivo
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+            onHoveredChanged: root.workHovered = hovered
 
             Row {
                 anchors.fill: parent
-                anchors.margins: 4
-                spacing: 4
+                anchors.margins: 6
+                spacing: 6
 
                 Column {
-                    width: parent.width - 22
-                    spacing: 4
+                    width: parent.width - 20 - parent.spacing
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
 
                     Text {
                         width: parent.width
                         text: root.mmss(root.remaining)
                         color: root.paused ? Theme.textoSuave : Theme.texto
-                        font.pixelSize: 12
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 15
                         font.weight: Font.Bold
                         horizontalAlignment: Text.AlignHCenter
                     }
@@ -136,44 +139,43 @@ ShellRoot {
                     Text {
                         width: parent.width
                         text: root.currentSession + "/" + root.sessions
-                        color: Theme.texto
+                        color: Theme.textoSuave
                         font.pixelSize: 10
                         font.weight: Font.Bold
                         horizontalAlignment: Text.AlignHCenter
                     }
 
                     Rectangle {
-                        width: parent.width * 0.6
-                        height: 1
-                        radius: 1
+                        width: parent.width
+                        height: 3
+                        radius: 2
                         color: Theme.seleccion
-                        anchors.horizontalCenter: parent.horizontalCenter
 
                         Rectangle {
                             width: parent.width * root.pct / 100
                             height: parent.height
-                            radius: 1
+                            radius: 2
                             color: Theme.acentoRojo
                         }
                     }
                 }
 
                 Column {
-                    width: 18
-                    spacing: 2
+                    width: 20
                     anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
 
                     SoftButton {
-                        width: 18
-                        height: 14
-                        softRadius: 3
+                        width: 20
+                        height: 12
+                        softRadius: 4
                         softColor: pa.containsMouse ? Theme.seleccion : "transparent"
 
                         Text {
                             anchors.centerIn: parent
                             text: root.paused ? "▶" : "❚❚"
                             color: Theme.texto
-                            font.pixelSize: 5
+                            font.pixelSize: 7
                         }
 
                         MouseArea {
@@ -185,16 +187,16 @@ ShellRoot {
                     }
 
                     SoftButton {
-                        width: 18
-                        height: 14
-                        softRadius: 3
+                        width: 20
+                        height: 12
+                        softRadius: 4
                         softColor: ra.containsMouse ? Theme.seleccion : "transparent"
 
                         Text {
                             anchors.centerIn: parent
                             text: "↻"
                             color: Theme.texto
-                            font.pixelSize: 5
+                            font.pixelSize: 8
                         }
 
                         MouseArea {
@@ -206,16 +208,16 @@ ShellRoot {
                     }
 
                     SoftButton {
-                        width: 18
-                        height: 14
-                        softRadius: 3
+                        width: 20
+                        height: 12
+                        softRadius: 4
                         softColor: sa.containsMouse ? Theme.seleccion : "transparent"
 
                         Text {
                             anchors.centerIn: parent
                             text: "✕"
                             color: Theme.texto
-                            font.pixelSize: 5
+                            font.pixelSize: 7
                         }
 
                         MouseArea {
@@ -226,10 +228,6 @@ ShellRoot {
                         }
                     }
                 }
-            }
-
-            HoverHandler {
-                onHoveredChanged: root.workHovered = hovered
             }
         }
     }
@@ -251,17 +249,18 @@ ShellRoot {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.exclusiveZone: 0
 
-        Rectangle {
+        PanelFrame {
             anchors.fill: parent
-            color: Theme.fondo
-            radius: 22
-            border.width: 2
-            border.color: root.paused ? Theme.textoSuave : Theme.acentoRojo
+            outerRadius: 28
+            gap: 8
+            active: !root.paused
 
             Column {
-                anchors.fill: parent
-                anchors.margins: 24
-                spacing: 10
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: 22
+                spacing: 8
 
                 Text {
                     width: parent.width
@@ -276,6 +275,7 @@ ShellRoot {
                     width: parent.width
                     text: root.mmss(root.remaining)
                     color: Theme.texto
+                    font.family: Theme.fontFamily
                     font.pixelSize: 72
                     font.weight: Font.Bold
                     horizontalAlignment: Text.AlignHCenter
@@ -315,88 +315,29 @@ ShellRoot {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 8
 
-                    Rectangle {
+                    ActionButton {
                         width: 104
-                        height: 30
-                        radius: 8
-                        color: bpa.containsMouse ? Theme.hover : Theme.superficie
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.paused ? root.resumeLabel : root.pauseLabel
-                            color: Theme.texto
-                            font.pixelSize: 12
-                        }
-
-                        MouseArea {
-                            id: bpa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.paused = !root.paused
-                        }
+                        height: 32
+                        text: root.paused ? root.resumeLabel : root.pauseLabel
+                        onClicked: root.paused = !root.paused
                     }
-
-                    Rectangle {
+                    ActionButton {
                         width: 104
-                        height: 30
-                        radius: 8
-                        color: bra.containsMouse ? Theme.hover : Theme.superficie
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.restartLabel
-                            color: Theme.texto
-                            font.pixelSize: 12
-                        }
-
-                        MouseArea {
-                            id: bra
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.restart()
-                        }
+                        height: 32
+                        text: root.restartLabel
+                        onClicked: root.restart()
                     }
-
-                    Rectangle {
+                    ActionButton {
                         width: 104
-                        height: 30
-                        radius: 8
-                        color: bca.containsMouse ? Theme.hover : Theme.superficie
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.minimizeLabel
-                            color: Theme.texto
-                            font.pixelSize: 12
-                        }
-
-                        MouseArea {
-                            id: bca
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: root.collapsed = true
-                        }
+                        height: 32
+                        text: root.minimizeLabel
+                        onClicked: root.collapsed = true
                     }
-
-                    Rectangle {
+                    ActionButton {
                         width: 104
-                        height: 30
-                        radius: 8
-                        color: bsa.containsMouse ? Theme.hover : Theme.superficie
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.closeLabel
-                            color: Theme.texto
-                            font.pixelSize: 12
-                        }
-
-                        MouseArea {
-                            id: bsa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: { stopProc.running = true }
-                        }
+                        height: 32
+                        text: root.closeLabel
+                        onClicked: { stopProc.running = true }
                     }
                 }
             }

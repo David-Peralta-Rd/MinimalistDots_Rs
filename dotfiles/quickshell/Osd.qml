@@ -8,13 +8,13 @@ ShellRoot {
 
     property string label: Quickshell.env("MD_OSD_LABEL") || "70%"
     property bool muted: Quickshell.env("MD_OSD_MUTED") === "true"
-    property color accentColor: Theme.acentoVerde
+    property color accentColor: Theme.acento
     property int lifetimeMs: 800
 
     PanelWindow {
         id: panel
-        implicitWidth: 80
-        implicitHeight: 40
+        implicitWidth: 96
+        implicitHeight: 44
         color: "transparent"
 
         anchors.top: true
@@ -26,17 +26,12 @@ ShellRoot {
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
         WlrLayershell.exclusiveZone: 0
 
-        Rectangle {
+        PanelFrame {
             anchors.fill: parent
-            radius: Theme.radiusPill
-            border.width: Theme.borderWidth
-            border.color: root.muted ? Theme.acentoRojo : Theme.bordeActivo
-
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Theme.tarjeta }
-                GradientStop { position: 1.0; color: Theme.seleccion }
-            }
+            outerRadius: height / 2      // píldora
+            gap: 3
+            floating: false
+            accent: root.muted ? Theme.acentoRojo : Theme.acento
 
             Text {
                 anchors.centerIn: parent
