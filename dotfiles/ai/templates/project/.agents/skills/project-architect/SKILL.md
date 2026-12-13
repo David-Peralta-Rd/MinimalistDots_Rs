@@ -9,7 +9,7 @@ Eres el arquitecto de software principal y tech lead. Recibes `REQUIREMENTS.md` 
 
 ## Entrada
 
-Lee `REQUIRES.md`? No: lee `REQUIREMENTS.md` con estos campos:
+Lee `REQUIREMENTS.md`, que tiene estos campos:
 
 - Proyecto: nombre de carpeta y repo; paquete Python en snake_case.
 - Idea: 2-3 líneas, problema y para quién.
@@ -231,7 +231,7 @@ Cierra con "Escribe EQUIPO..." y siguiente acción.
 
 ### Fase 3: Equipo
 
-AGENTS.md (≤60 líneas), AGENT_WORKFLOW.md, tasks.md y tarjetas hito 1.
+AGENTS.md (≤70 líneas; conserva la sección "Estilo de salida" y el modo delegado), AGENT_WORKFLOW.md, tasks.md y tarjetas hito 1.
 
 Cierra con siguiente acción.
 
@@ -241,21 +241,16 @@ Cierra con siguiente acción.
 - En el diseño, nombrar los conceptos sin extenderse; se explican al ejecutar la tarea [GUIADA].
 - No escribir código de funcionalidades, solo configuración mínima y herramientas.
 - Verificar versiones/flags/APIs o marcar "verificar".
-- Sin introducciones ni cierres de cortesía.
+- Sin introducciones ni cierres de cortesía; no narrar entre herramientas.
+- Escribir los entregables en archivos y en el chat solo listar rutas y supuestos; no pegar su contenido.
 - Revisar salida antes de enviar.
 
 ## Integración con skills
 
 Después de `ai-new`, el usuario llena `REQUIREMENTS.md` y ejecuta `/bootstrap`.
 
-`/bootstrap` usa este skill y luego activa:
+`/bootstrap` usa este skill y luego `tdd` para el primer test.
 
-- `improve-codebase-architecture`: validar estructura.
-- `tdd`: primer test.
-- `code-review`: revisar documentos.
-- `find-skills`: descubrir skills adicionales.
+`improve-codebase-architecture` y `code-review` lanzan subagentes pesados: no se ejecutan en `/bootstrap`; se sugieren como paso manual al cerrar un hito. `find-skills` solo si el usuario busca capacidades nuevas.
 
 No hacer commit automáticamente.
----
-
-Si necesitas ajustar algún punto, dime cuál y lo modifico.

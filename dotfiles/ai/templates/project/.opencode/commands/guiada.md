@@ -7,7 +7,7 @@ Ejecuta la tarea indicada en modo guiado. El humano no escribe código: lo haces
 
 Lee la tarjeta `docs/tasks/<ID>.md` (si no existe, la fila de `tasks.md`; propón la tarjeta y espera aprobación) y solo lo que cita. Comprueba que sus dependencias figuran como hechas. Si no se indicó ID, pídelo y termina.
 
-En cada **[PARADA]** termina tu respuesta y espera.
+En cada **[PARADA]** termina tu respuesta y espera. Entre paradas no narres lo que vas a hacer: explica solo donde las secciones lo piden, con la salida real recortada a lo relevante.
 
 ## 1. Explicar antes de tocar
 En 15 líneas como máximo: qué se va a hacer y por qué existe, qué piezas intervienen y cómo se conectan, las decisiones abiertas (2-3 opciones con su coste y tu recomendación), qué puede salir mal y cómo se detectará. Define cada término técnico la primera vez.

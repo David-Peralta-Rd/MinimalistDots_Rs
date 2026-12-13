@@ -1,15 +1,25 @@
 {
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "BASH_MAX_OUTPUT_LENGTH": "20000"
+  },
   "permissions": {
     "allow": [
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
+      "Bash(rg:*)",
       "Bash(uv run pytest:*)",
       "Bash(uv run ruff:*)",
       "Bash(uv run mypy:*)",
+      "Bash(uv run docs-check:*)",
       "Bash(uv run nuevo-modulo:*)",
       "Bash(uv run python tools/:*)",
-      "Bash(docker compose config:*)"
+      "Bash(cargo fmt --check:*)",
+      "Bash(cargo clippy:*)",
+      "Bash(cargo test:*)",
+      "Bash(docker compose config:*)",
+      "Bash(docker compose -f docker-compose.dev.yml config:*)"
     ],
     "ask": [
       "Bash(git commit:*)",
@@ -20,9 +30,17 @@
     "deny": [
       "Read(./uv.lock)",
       "Read(./Cargo.lock)",
+      "Read(./**/package-lock.json)",
+      "Read(./**/pnpm-lock.yaml)",
       "Read(./.venv/**)",
+      "Read(./**/node_modules/**)",
       "Read(./dist/**)",
       "Read(./target/**)",
+      "Read(./**/__pycache__/**)",
+      "Read(./**/.pytest_cache/**)",
+      "Read(./**/.mypy_cache/**)",
+      "Read(./**/.ruff_cache/**)",
+      "Read(./htmlcov/**)",
       "Read(./**/alembic/versions/**)",
       "Read(./.env)",
       "Read(./src/.env)"

@@ -17,3 +17,5 @@ Máximo **80–120 líneas**. Prioriza contratos, conexiones e invariantes sobre
 Si el `.md` ya existe, actualiza solo las secciones afectadas.
 
 No hagas commit.
+
+Objetivo indicado (si está vacío, usa los cambios recientes): $ARGUMENTS

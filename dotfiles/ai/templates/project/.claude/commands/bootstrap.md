@@ -6,12 +6,12 @@ Lee `REQUIREMENTS.md` y ejecuta el skill `project-architect`.
 
 Si faltan datos, pídelos brevemente y actualiza `REQUIREMENTS.md`.
 
-Luego, **en secuencia y con un solo agente** (sin subagentes ni tareas en paralelo):
+Luego, **en secuencia y con un solo agente** (sin subagentes ni tareas en paralelo), sin narrar entre pasos:
 1. Ejecuta `project-architect`: genera o actualiza `SPEC.md`, ADRs, `ARCHITECTURE.md`, datos, seguridad, árbol `src/` y `tasks.md`.
 2. Genera el esqueleto y el generador de módulos (ver abajo).
 3. Usa `tdd` para definir y escribir solo el primer test de aceptación.
 4. Corre una sola pasada de verificación rápida (ver abajo).
-5. Resume cambios y próximos pasos en pocas líneas.
+5. Informe final (máx. 10 líneas): archivos creados por grupo, resultado de la verificación, supuestos y la siguiente tarea. Sin pegar contenido de los archivos generados.
 
 `improve-codebase-architecture` y `code-review` NO se ejecutan en `/bootstrap` (lanzan subagentes pesados en paralelo). Son comandos opcionales y manuales para cierre de hitos; menciónalos solo como siguiente paso sugerido.
 

@@ -1,8 +1,8 @@
 # tasks — __PROJECT__
 
 Lanzar:
-- [DELEGAR]: `claude -p "Haz la tarea Txx de tasks.md"`
-- [GUIADA]: en una sesión interactiva, `/guiada Txx` (no usar `claude -p`: necesita tus respuestas).
+- [DELEGAR]: `tools/tarea.sh Txx` (elige modelo y esfuerzo por Nivel al arrancar; no cambies de modelo dentro de la sesión).
+- [GUIADA]: `claude --model opus --effort high` (o sonnet si el Nivel lo permite) y dentro `/guiada Txx`. No usar `claude -p`: necesita tus respuestas.
 
 Etiquetas: **[GUIADA]** = crítica (diseño, seguridad, base de datos); la ejecuta el agente explicando cada paso, yo decido, la veo funcionar y confirmo que la entiendo. **[DELEGAR]** = mecánica; la hace el agente y yo reviso el diff.
 Cada tarea: menos de 2 horas, toca un solo módulo y como máximo 3 archivos fuente más sus pruebas y documentos.
@@ -13,9 +13,9 @@ Cada tarea: menos de 2 horas, toca un solo módulo y como máximo 3 archivos fue
 | T02 | 0 | [GUIADA] | 3 | T01 | — | Revisar entrypoints, Dockerfiles, cli.py, lockfile y amenazas | pendiente |
 
 Convenciones:
-- Nivel 1 (mecánica): esquemas, CRUD sobre un patrón existente, ajustes de Docker, refactors acotados, documentos de unidad. Modelo económico.
-- Nivel 2 (estándar): casos de uso con reglas de negocio, endpoints, vistas. Modelo medio.
-- Nivel 3 (crítica): autenticación, pagos, secretos, migraciones destructivas, permisos, unsafe, concurrencia en Rust, primera función nativa. Siempre [GUIADA] en el núcleo.
+- Nivel 1 (mecánica): esquemas, CRUD sobre un patrón existente, ajustes de Docker, refactors acotados, documentos de unidad. Haiku, esfuerzo bajo.
+- Nivel 2 (estándar): casos de uso con reglas de negocio, endpoints, vistas. Sonnet, esfuerzo medio.
+- Nivel 3 (crítica): autenticación, pagos, secretos, migraciones destructivas, permisos, unsafe, concurrencia en Rust, primera función nativa. Opus, esfuerzo alto. Siempre [GUIADA] en el núcleo.
 - Las tarjetas completas viven en `docs/tasks/Txx.md`. Las tareas del hito 1 son las primeras que se detallan; el resto va en el índice con una línea de contrato.
 - Ninguna tarea depende de una [GUIADA] que no haya confirmado.
 - La verificación del agente es un solo comando no interactivo (código de salida 0 = ok), sin navegador ni red.
