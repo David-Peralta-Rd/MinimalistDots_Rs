@@ -12,6 +12,7 @@
 //!   pulsar el atajo otra vez lo mata y cancela la descarga.
 
 use std::collections::HashSet;
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
@@ -57,7 +58,7 @@ pub enum AiCommand {
     /// Lista los modelos ya descargados (para `md ai dev`).
     #[command(name = "list-local")]
     ListLocal,
-    /// (Re)genera el proveedor local en opencode.json (sin modelo por defecto).
+    /// Verifica y prepara el entorno global de Antigravity y plantillas.
     Config,
     /// Mide tokens/s reales con llama-bench.
     Bench {
@@ -74,7 +75,7 @@ pub enum AiCommand {
         #[arg(short = 'd', long)]
         desc: Option<String>,
     },
-    /// Pregunta qué herramienta usar (Claude Code u OpenCode) y la abre.
+    /// Abre Antigravity CLI (`agy`) o Antigravity IDE (`antigravity-ide`).
     Code {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -262,8 +263,12 @@ fn choose(title: &str, labels: &[String]) -> Option<String> {
         .iter()
         .map(|label| MenuEntry::new(label.clone()))
         .collect();
-    let _ = title;
-    match run_entries(&entries, "🤖", false, false, false, None, None, None, None).ok()? {
+    let prompt = if title.is_empty() { "🤖" } else { title };
+    match run_entries(
+        &entries, prompt, false, false, false, None, None, None, None,
+    )
+    .ok()?
+    {
         MenuResult::Selected(index) => labels.get(index).cloned(),
         _ => None,
     }
@@ -1684,231 +1689,71 @@ fn list_local() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 // ==============================================================================
-// CONFIG (OpenCode)
+// CONFIG (Antigravity + entorno local)
 // ==============================================================================
 
-fn opencode_config_path() -> PathBuf {
-    config_dir().join("opencode/opencode.json")
+fn gemini_config_dir() -> PathBuf {
+    home_dir().join(".gemini/config")
 }
 
 fn ai_home() -> PathBuf {
-    std::env::var_os("MD_AI_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            // .../scripts -> .../ai
-            // Fallback: ~/.config no; use installer's ai dir unknown; try common.
-            home_dir().join(".config/ai")
-        })
-}
-
-fn model_alias(reference: &str) -> String {
-    md_core::friendly_name(reference)
-}
-
-fn default_opencode_config() -> serde_json::Value {
-    serde_json::json!({
-        "$schema": "https://opencode.ai/config.json",
-        "update": "notify",
-        "share": "disabled",
-        "model": "opencode-go/deepseek-v4.1-flash-medio",
-        "providers": {
-            "opencode-go": {
-                "models": {
-                    "deepseek-v4.1-flash-medio": {
-                        "modelID": "deepseek-v4.1-flash",
-                        "name": "DeepSeek Flash (medio)",
-                        "settings": { "reasoningEffort": "medium" }
-                    },
-                    "deepseek-v4.1-flash-bajo": {
-                        "modelID": "deepseek-v4.1-flash",
-                        "name": "DeepSeek Flash (bajo)",
-                        "settings": { "reasoningEffort": "low" }
-                    },
-                    "deepseek-v4.1-flash-sin-pensar": {
-                        "modelID": "deepseek-v4.1-flash",
-                        "name": "DeepSeek Flash (sin razonar)",
-                        "settings": { "reasoningEffort": "none" }
-                    },
-                    "deepseek-v4-pro-alto": {
-                        "modelID": "deepseek-v4-pro",
-                        "name": "DeepSeek Pro (alto)",
-                        "settings": { "reasoningEffort": "high" }
-                    }
-                }
-            }
-        },
-        "compaction": {
-            "auto": true,
-            "buffer": 20000
-        },
-        "instructions": ["AGENTS.md"],
-        "permissions": [
-            { "action": "read", "resource": "*", "effect": "allow" },
-            { "action": "read", "resource": "*.lock", "effect": "deny" },
-            { "action": "read", "resource": "*lock.json", "effect": "deny" },
-            { "action": "read", "resource": "*.env", "effect": "deny" },
-            { "action": "read", "resource": "**/.venv/**", "effect": "deny" },
-            { "action": "read", "resource": "**/node_modules/**", "effect": "deny" },
-            { "action": "read", "resource": "**/target/**", "effect": "deny" },
-            { "action": "read", "resource": "**/dist/**", "effect": "deny" },
-            { "action": "shell", "resource": "*", "effect": "ask" },
-            { "action": "shell", "resource": "git status *", "effect": "allow" },
-            { "action": "shell", "resource": "git diff *", "effect": "allow" },
-            { "action": "shell", "resource": "ls *", "effect": "allow" },
-            { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
-            { "action": "shell", "resource": "git push *", "effect": "deny" },
-            { "action": "shell", "resource": "git commit *", "effect": "deny" }
-        ],
-        "watcher": {
-            "ignore": [
-                "**/.venv/**",
-                "**/node_modules/**",
-                "**/target/**",
-                "**/dist/**",
-                "**/__pycache__/**",
-                "**/.git/**"
-            ]
-        }
-    })
-}
-
-fn llamacpp_provider(id: &str, port: u16, ctx: usize) -> serde_json::Value {
-    serde_json::json!({
-        "package": "aisdk:@ai-sdk/openai-compatible",
-        "name": "llama.cpp (local)",
-        "settings": { "baseURL": format!("http://127.0.0.1:{}/v1", port) },
-        "models": {
-            (id): {
-                "name": id,
-                "limit": { "context": ctx, "output": 4096 }
-            }
-        }
-    })
-}
-
-fn write_opencode_config(path: &Path, value: &serde_json::Value) -> Result<(), Box<dyn std::error::Error>> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    if let Some(dir) = std::env::var_os("MD_AI_DIR") {
+        return PathBuf::from(dir);
     }
-    let mut content = serde_json::to_string_pretty(value)?;
-    content.push('\n');
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, content)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
-}
-
-fn read_opencode_config(path: &Path) -> serde_json::Value {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .filter(|v: &serde_json::Value| v.is_object())
-        .unwrap_or_else(|| serde_json::json!({}))
-}
-
-fn ensure_default_opencode_config(path: &Path, local: Option<(&str, u16, usize)>) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-    let mut config = if path.exists() {
-        read_opencode_config(path)
-    } else {
-        default_opencode_config()
-    };
-
-    if !config.is_object() {
-        config = default_opencode_config();
+    let installed = home_dir().join(".local/bin/MinimalistDots_Rs/ai");
+    if installed.join("templates/project").is_dir() {
+        return installed;
     }
-
-    config["$schema"] = serde_json::json!("https://opencode.ai/config.json");
-
-    // Normalizar claves v1 -> v2 cuando sea seguro.
-    if config.get("providers").is_none() {
-        if let Some(p) = config.get("provider").cloned() {
-            config["providers"] = p;
-            config.as_object_mut().unwrap().remove("provider");
-        }
-    }
-    if config.get("permissions").is_none() {
-        if config.get("permission").is_some() {
-            // Mantener permission v1 tal cual si no podemos convertir con seguridad;
-            // opencode lo acepta, pero preferimos no romperlo.
-        }
-    }
-
-    // Ensure opencode-go defaults exist without clobbering unrelated user config.
-    let defaults = default_opencode_config();
-    for key in ["update", "share", "compaction", "instructions", "permissions", "watcher"] {
-        if config.get(key).is_none() {
-            // No pisar autoupdate/permission v1 si ya existen.
-            if key == "update" && config.get("autoupdate").is_some() {
-                continue;
-            }
-            if key == "permissions" && config.get("permission").is_some() {
-                continue;
-            }
-            config[key] = defaults[key].clone();
-        }
-    }
-
-    if config.get("providers").and_then(|v| v.as_object()).is_none() {
-        config["providers"] = serde_json::json!({});
-    }
-    let providers = config["providers"].as_object_mut().unwrap();
-    if !providers.contains_key("opencode-go") {
-        providers.insert(
-            "opencode-go".to_owned(),
-            defaults["providers"]["opencode-go"].clone(),
-        );
-    } else {
-        // Merge missing default opencode-go models only.
-        let default_models = defaults["providers"]["opencode-go"]["models"].clone();
-        let entry = providers.get_mut("opencode-go").unwrap();
-        if entry.get("models").and_then(|v| v.as_object()).is_none() {
-            entry["models"] = serde_json::json!({});
-        }
-        if let Some(models) = entry.get_mut("models").and_then(|v| v.as_object_mut()) {
-            if let Some(def_models) = default_models.as_object() {
-                for (k, v) in def_models {
-                    models.entry(k.clone()).or_insert_with(|| v.clone());
-                }
-            }
-        }
-    }
-
-    match local {
-        Some((id, port, ctx)) => {
-            let providers = config["providers"].as_object_mut().unwrap();
-            providers.insert("llamacpp".to_owned(), llamacpp_provider(id, port, ctx));
-            config["model"] = serde_json::json!(format!("llamacpp/{id}"));
-        }
-        None => {
-            // No local model: keep opencode-go as default if model is missing or points to llamacpp.
-            let model = config.get("model").and_then(|v| v.as_str()).unwrap_or("");
-            if model.is_empty() || model.starts_with("llamacpp/") {
-                config["model"] = serde_json::json!("opencode-go/deepseek-v4.1-flash-medio");
-            }
-        }
-    }
-
-    write_opencode_config(path, &config)?;
-    Ok(config)
+    home_dir().join(".config/ai")
 }
 
 fn config() -> Result<(), Box<dyn std::error::Error>> {
-    let env = load_models_env();
-    let path = opencode_config_path();
-    let local = if env.chat_model.is_empty() {
-        None
-    } else {
-        let id = model_alias(&env.chat_model);
-        Some((id, env.chat_port, env.chat_ctx as usize))
-    };
+    let gemini_dir = gemini_config_dir();
+    std::fs::create_dir_all(&gemini_dir)?;
 
-    let existed = path.exists();
-    let _ = ensure_default_opencode_config(&path, local.as_ref().map(|(id, port, ctx)| (id.as_str(), *port, *ctx)))?;
-    if existed {
-        println!("actualizado {}", path.display());
-    } else {
-        println!("creado {}", path.display());
-    }
+    let tpl = ai_home().join("templates/project");
+    let models = models_env_path();
+
+    println!("== Entorno Antigravity ==");
+    println!("· Config global: {}", gemini_dir.display());
+    println!(
+        "{} Plantilla base: {}",
+        if tpl.is_dir() { "✔" } else { "✘" },
+        tpl.display()
+    );
+    println!(
+        "{} Antigravity CLI (agy)",
+        if command_exists("agy") { "✔" } else { "✘" }
+    );
+    println!(
+        "{} Antigravity IDE (antigravity-ide)",
+        if command_exists("antigravity-ide") || command_exists("antigravity") {
+            "✔"
+        } else {
+            "✘"
+        }
+    );
+    println!(
+        "{} Toolchain Python/Rust (uv + cargo)",
+        if command_exists("uv") && command_exists("cargo") {
+            "✔"
+        } else {
+            "✘"
+        }
+    );
+    println!(
+        "{} Motor OCI (docker / podman)",
+        if command_exists("docker") || command_exists("podman") {
+            "✔"
+        } else {
+            "·"
+        }
+    );
+    println!(
+        "{} models.env (LLM local): {}",
+        if models.is_file() { "✔" } else { "·" },
+        models.display()
+    );
     Ok(())
 }
 
@@ -1983,8 +1828,69 @@ fn bench(target: UpTarget) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 // ==============================================================================
-// NEW (proyecto nuevo)
+// NEW (proyecto nuevo para Antigravity: Python + Rust + OCI)
 // ==============================================================================
+
+fn project_slug(name: &str) -> String {
+    let mut slug: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if slug.starts_with(|c: char| c.is_ascii_digit()) {
+        slug.insert(0, '_');
+    }
+    slug
+}
+
+fn project_crate(name: &str) -> String {
+    let mut crate_name: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    if crate_name.starts_with(|c: char| c.is_ascii_digit()) {
+        crate_name.insert_str(0, "app-");
+    }
+    crate_name
+}
+
+fn is_template_text_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    if matches!(
+        name,
+        "Dockerfile" | "Dockerfile.dev" | ".gitignore" | ".dockerignore" | ".env.example"
+    ) {
+        return true;
+    }
+    matches!(
+        path.extension().and_then(|e| e.to_str()),
+        Some("md" | "py" | "pyi" | "rs" | "toml" | "yaml" | "yml" | "sh" | "json")
+    )
+}
+
+fn replace_placeholders(dir: &Path, project: &str, slug: &str, crate_name: &str) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                replace_placeholders(&path, project, slug, crate_name);
+            } else if is_template_text_file(&path)
+                && let Ok(text) = std::fs::read_to_string(&path)
+            {
+                let rendered = text
+                    .replace("__PROJECT_SLUG__", slug)
+                    .replace("__PROJECT_CRATE__", crate_name)
+                    .replace("__PROJECT__", project);
+                let _ = std::fs::write(&path, rendered);
+            }
+        }
+    }
+}
+
 fn new_project(
     name: &str,
     public: bool,
@@ -1999,7 +1905,6 @@ fn new_project(
         return Ok(());
     }
     let tpl = ai_home().join("templates/project");
-    // fallback to installer ai dir
     let tpl = if tpl.is_dir() {
         tpl
     } else {
@@ -2017,83 +1922,19 @@ fn new_project(
         eprintln!("{} ya existe.", name);
         return Ok(());
     }
-    std::fs::create_dir_all(&dir)?;
-    // copy template
-    copy_dir_all(&tpl, &dir)?;
-    // replace __PROJECT__
-    replace_in_md(&dir, "__PROJECT__", name);
+    let slug = project_slug(name);
+    let crate_name = project_crate(name);
 
-    // Instala las skills base (y las espeja para OpenCode y Claude Code).
-    if command_exists("npx") {
-        // Skills por defecto para nuevos proyectos.
-        let defaults: &[(&str, &str)] = &[
-            ("vercel-labs/skills", "find-skills"),
-            ("mattpocock/skills", "tdd"),
-            ("mattpocock/skills", "code-review"),
-            ("mattpocock/skills", "improve-codebase-architecture"),
-            ("obra/superpowers", "systematic-debugging"),
-        ];
-        println!("instalando skills base (puede tardar; muestra progreso de npx)...");
-        for (package, skill) in defaults {
-            println!("  → {} ({})", skill, package);
-            let mut cmd = if command_exists("timeout") {
-                let mut cmd = Command::new("timeout");
-                cmd.arg("180").arg("npx");
-                cmd
-            } else {
-                Command::new("npx")
-            };
-            let status = cmd
-                .current_dir(&dir)
-                .env("CI", "1")
-                .env("NO_COLOR", "1")
-                .env("NPM_CONFIG_YES", "true")
-                .stdin(std::process::Stdio::null())
-                .args([
-                    "--yes", "skills", "add", *package, "--skill", *skill, "--agent", "opencode",
-                    "-y",
-                ])
-                .status();
-            match status {
-                Ok(s) if s.success() => {}
-                Ok(s) if s.code() == Some(124) => {
-                    eprintln!(
-                        "  aviso: {} ({}) tardó más de 180 s y se canceló; puedes instalarlo después con `npx skills add {} --skill {}`.",
-                        skill, package, package, skill
-                    );
-                }
-                _ => {
-                    eprintln!(
-                        "  aviso: no se pudo instalar {} ({}); se usa la copia de la plantilla si existe.",
-                        skill, package
-                    );
-                }
-            }
-        }
-    } else {
-        eprintln!("aviso: npx no está instalado; se usa la copia de la plantilla para las skills.");
+    std::fs::create_dir_all(&dir)?;
+    copy_dir_all(&tpl, &dir)?;
+
+    let placeholder_pkg = dir.join("src/__PROJECT_SLUG__");
+    let target_pkg = dir.join("src").join(&slug);
+    if placeholder_pkg.is_dir() && placeholder_pkg != target_pkg {
+        std::fs::rename(&placeholder_pkg, &target_pkg)?;
     }
-    let agents_skills = dir.join(".agents/skills");
-    if agents_skills.is_dir() {
-        // Espejos para cada herramienta: OpenCode y Claude Code.
-        for tool_dir_name in [".opencode", ".claude"] {
-            let tool_dir = dir.join(tool_dir_name);
-            let tool_skills = tool_dir.join("skills");
-            let _ = std::fs::create_dir_all(&tool_dir);
-            if !tool_skills.exists() {
-                #[cfg(unix)]
-                {
-                    if std::os::unix::fs::symlink("../.agents/skills", &tool_skills).is_err() {
-                        let _ = copy_dir_all(&agents_skills, &tool_skills);
-                    }
-                }
-                #[cfg(not(unix))]
-                {
-                    let _ = copy_dir_all(&agents_skills, &tool_skills);
-                }
-            }
-        }
-    }
+
+    replace_placeholders(&dir, name, &slug, &crate_name);
 
     // git init
     let _ = Command::new("git")
@@ -2118,7 +1959,9 @@ fn new_project(
         return Ok(());
     }
     println!("creado ./{}/ (rama main, primer commit hecho)", name);
-    println!("skills: .agents/skills (find-skills instalado) + espejos .opencode/skills y .claude/skills");
+    println!(
+        "estructura: src/{slug}/ (kernel + modules) · crates/core + crates/native · .agents/skills"
+    );
 
     if local {
         println!("modo --local: sin repo en GitHub.");
@@ -2173,8 +2016,9 @@ fn new_project(
     }
     println!();
     println!("siguiente:");
-    println!("  1) llévalo a tu Project de Claude (modo PLANEAR) y pega aquí SPEC.md y tasks.md");
-    println!("  2) cd {} && md ai code", name);
+    println!("  1) cd {name} && uv sync");
+    println!("  2) ./tools/verify.sh");
+    println!("  3) ai-code   (abre Antigravity CLI `agy` o Antigravity IDE)");
     Ok(())
 }
 
@@ -2193,55 +2037,155 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn replace_in_md(dir: &Path, from: &str, to: &str) {
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                replace_in_md(&path, from, to);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("md")
-                && let Ok(text) = std::fs::read_to_string(&path)
-            {
-                let _ = std::fs::write(&path, text.replace(from, to));
-            }
+// ==============================================================================
+// CODE (Antigravity CLI `agy` y Antigravity IDE con selector en ~/projects)
+// ==============================================================================
+
+fn projects_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("PROJECTS_DIR") {
+        let path = PathBuf::from(dir);
+        if !path.as_os_str().is_empty() {
+            return path;
         }
     }
+    home_dir().join("projects")
 }
 
-// ==============================================================================
-// CODE (Claude Code por defecto; OpenCode para modelos locales)
-// ==============================================================================
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProjectEntry {
+    name: String,
+    path: PathBuf,
+    label: String,
+}
 
-/// Instalador oficial (nativo) de Claude Code.
-const CLAUDE_INSTALL_CMD: &str = "curl -fsSL https://claude.ai/install.sh | bash";
-
-fn claude_bin() -> Option<PathBuf> {
-    if command_exists("claude") {
-        return Some(PathBuf::from("claude"));
+fn detect_project_badges(path: &Path) -> String {
+    let mut tags: Vec<&'static str> = Vec::new();
+    if path.join(".git").exists() {
+        tags.push("git");
     }
-    // El instalador nativo lo deja aquí; puede no estar aún en el PATH.
-    let local = home_dir().join(".local/bin/claude");
-    local.is_file().then_some(local)
+    if path.join("pyproject.toml").is_file() {
+        tags.push("Python");
+    }
+    if path.join("Cargo.toml").is_file() {
+        tags.push("Rust");
+    }
+    if path.join("compose.yaml").is_file() || path.join("docker-compose.yml").is_file() {
+        tags.push("OCI");
+    }
+    if tags.is_empty() {
+        String::new()
+    } else {
+        format!("  [{}]", tags.join(" · "))
+    }
 }
 
-/// `ai-code [claude|opencode] [args…]`: sin herramienta explícita pregunta cuál usar.
-fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let (forced, rest): (Option<&str>, &[String]) = match args.first().map(String::as_str) {
-        Some("claude") => (Some("claude"), args.get(1..).unwrap_or(&[])),
-        Some("opencode") => (Some("opencode"), args.get(1..).unwrap_or(&[])),
-        _ => (None, args),
+fn scan_projects(dir: &Path) -> Vec<ProjectEntry> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
     };
-    let tool = match forced {
-        Some(tool) => tool.to_owned(),
+    let mut projects: Vec<ProjectEntry> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_dir() {
+                return None;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                return None;
+            }
+            let badges = detect_project_badges(&path);
+            let label = format!("📁 {name}{badges}");
+            Some(ProjectEntry { name, path, label })
+        })
+        .collect();
+    projects.sort_by_key(|p| p.name.to_lowercase());
+    projects
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CodeArgs {
+    tool: Option<String>,
+    use_cwd: bool,
+    spawn_terminal: bool,
+    extra: Vec<String>,
+}
+
+fn parse_code_args(args: &[String]) -> CodeArgs {
+    let mut parsed = CodeArgs::default();
+    for arg in args {
+        match arg.as_str() {
+            "--terminal" | "--float" => parsed.spawn_terminal = true,
+            "." => parsed.use_cwd = true,
+            "agy" | "cli" if parsed.tool.is_none() && parsed.extra.is_empty() => {
+                parsed.tool = Some("agy".to_owned());
+            }
+            "ide" | "antigravity-ide" if parsed.tool.is_none() && parsed.extra.is_empty() => {
+                parsed.tool = Some("ide".to_owned());
+            }
+            _ => parsed.extra.push(arg.clone()),
+        }
+    }
+    parsed
+}
+
+fn pick_project_dir() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
+    let root = projects_dir();
+    if !root.is_dir() {
+        let _ = std::fs::create_dir_all(&root);
+    }
+    let projects = scan_projects(&root);
+    if projects.is_empty() {
+        let msg = format!(
+            "No hay proyectos en {} (crea uno con ai-new o usa `ai-code .`).",
+            root.display()
+        );
+        eprintln!("{msg}");
+        notify("Antigravity Proyectos", &msg);
+        return Ok(None);
+    }
+
+    let labels: Vec<String> = projects.iter().map(|p| p.label.clone()).collect();
+    let prompt = format!("Proyectos ({})", root.display());
+    let Some(choice) = choose(&prompt, &labels) else {
+        println!("cancelado.");
+        return Ok(None);
+    };
+    let selected = projects
+        .into_iter()
+        .find(|p| p.label == choice)
+        .map(|p| p.path);
+    Ok(selected)
+}
+
+/// `ai-code [--terminal] [agy|cli|ide] [.] [args…]`:
+/// Siempre pregunta qué proyecto de `~/projects` abrir vía QuickShell, salvo si se pasa `.`.
+fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let parsed = parse_code_args(args);
+    let project_dir = if parsed.use_cwd {
+        std::env::current_dir()?
+    } else {
+        match pick_project_dir()? {
+            Some(dir) => dir,
+            None => return Ok(()),
+        }
+    };
+
+    let project_name = project_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| project_dir.display().to_string());
+
+    let tool = match parsed.tool {
+        Some(tool) => tool,
         None => {
-            let claude_label = "Claude Code  (suscripción Pro)".to_owned();
-            let labels = vec![
-                claude_label.clone(),
-                "OpenCode  (modelos locales u otros proveedores)".to_owned(),
-            ];
-            match choose("¿Qué herramienta usar?", &labels) {
-                Some(choice) if choice == claude_label => "claude".to_owned(),
-                Some(_) => "opencode".to_owned(),
+            let cli_label = "Antigravity CLI  (agy)".to_owned();
+            let ide_label = "Antigravity IDE  (antigravity-ide)".to_owned();
+            let labels = vec![cli_label.clone(), ide_label];
+            let prompt = format!("{project_name} — ¿qué entorno abrir?");
+            match choose(&prompt, &labels) {
+                Some(choice) if choice == cli_label => "agy".to_owned(),
+                Some(_) => "ide".to_owned(),
                 None => {
                     println!("cancelado.");
                     return Ok(());
@@ -2249,119 +2193,88 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     };
-    if tool == "claude" {
-        code_claude(rest)
+
+    let spawn_terminal = parsed.spawn_terminal || !std::io::stdin().is_terminal();
+    if tool == "agy" {
+        code_agy(&project_dir, &parsed.extra, spawn_terminal)
     } else {
-        code_opencode(rest)
+        code_ide(&project_dir, &parsed.extra, spawn_terminal)
     }
 }
 
-/// Abre Claude Code (lo instala antes si falta y el usuario acepta).
-fn code_claude(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let bin = match claude_bin() {
-        Some(bin) => bin,
-        None => {
-            let install_label = "Instalar Claude Code ahora".to_owned();
-            let labels = vec![install_label.clone(), "Cancelar".to_owned()];
-            if choose("Claude Code no está instalado", &labels).as_deref() != Some(install_label.as_str()) {
-                println!("cancelado. Instálalo a mano con: {CLAUDE_INSTALL_CMD}");
+fn code_agy(
+    project_dir: &Path,
+    args: &[String],
+    spawn_terminal: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !command_exists("agy") {
+        let msg = "agy (Antigravity CLI) no está instalado o no está en PATH.";
+        eprintln!("{msg}");
+        notify("Antigravity CLI", msg);
+        return Ok(());
+    }
+    if spawn_terminal {
+        if command_exists("footclient") {
+            let mut cmd = Command::new("footclient");
+            cmd.arg("--app-id=programing-terminal-agy")
+                .arg("--working-directory")
+                .arg(project_dir)
+                .arg("--no-wait")
+                .arg("agy")
+                .args(args);
+            if cmd.status().is_ok_and(|s| s.success()) {
                 return Ok(());
             }
-            let installed = Command::new("sh")
-                .args(["-c", CLAUDE_INSTALL_CMD])
-                .status()
-                .is_ok_and(|status| status.success());
-            match claude_bin() {
-                Some(bin) if installed => bin,
-                _ => {
-                    eprintln!("no se pudo instalar Claude Code. Prueba a mano: {CLAUDE_INSTALL_CMD}");
-                    return Ok(());
-                }
-            }
         }
-    };
-    // Usa la suscripción: una ANTHROPIC_API_KEY exportada cobraría a la API.
-    let status = Command::new(bin)
+        if command_exists("foot") {
+            Command::new("foot")
+                .arg("--app-id=programing-terminal-agy")
+                .arg("--working-directory")
+                .arg(project_dir)
+                .arg("agy")
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?;
+            return Ok(());
+        }
+        eprintln!("no se encontró footclient ni foot para abrir la terminal de agy.");
+        return Ok(());
+    }
+
+    let status = Command::new("agy")
+        .current_dir(project_dir)
         .args(args)
-        .env_remove("ANTHROPIC_API_KEY")
         .status()?;
     std::process::exit(status.code().unwrap_or(0));
 }
 
-/// Pregunta qué modelo usar y abre OpenCode (modelos locales u otros proveedores).
-fn code_opencode(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    if !command_exists("opencode") {
-        eprintln!("opencode no está instalado (sudo pacman -S opencode).");
+fn code_ide(
+    project_dir: &Path,
+    args: &[String],
+    detach: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let bin = if command_exists("antigravity-ide") {
+        "antigravity-ide"
+    } else if command_exists("antigravity") {
+        "antigravity"
+    } else {
+        let msg = "antigravity-ide no está instalado o no está en PATH.";
+        eprintln!("{msg}");
+        notify("Antigravity IDE", msg);
         return Ok(());
-    }
-    let env = load_models_env();
-    let chat_port = env.chat_port;
-    let chat_ctx = env.chat_ctx;
-    // List local models
-    let entries = scan_models();
-    // Build labels for local models
-    let mut labels: Vec<String> = Vec::new();
-    let mut refs: Vec<String> = Vec::new();
-    for entry in entries.iter().filter(|e| e.local) {
-        labels.push(entry.label.clone());
-        refs.push(entry.reference.clone());
-    }
-    // "free" option
-    labels.push("☁ Otro proveedor…  (elegir dentro de OpenCode con /models)".to_owned());
-    refs.push(String::new());
-
-    if labels.len() <= 1 {
-        // only free option? actually if no local models, labels has free only
-    }
-
-    let choice = match choose("OpenCode: ¿qué modelo usar?", &labels) {
-        Some(c) => c,
-        None => {
-            println!("cancelado.");
-            return Ok(());
-        }
     };
-    let idx = labels
-        .iter()
-        .position(|l| *l == choice)
-        .unwrap_or(usize::MAX);
-    if idx == usize::MAX || idx >= refs.len() {
-        eprintln!("opción no reconocida.");
+    let mut cmd = Command::new(bin);
+    cmd.arg(project_dir).args(args);
+    if detach {
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
         return Ok(());
     }
-    let reference = &refs[idx];
-    if reference.is_empty() {
-        // Otro proveedor/modelo: quitar el default local y volver al default opencode-go.
-        let path = opencode_config_path();
-        let _ = ensure_default_opencode_config(&path, None);
-        let _ = Command::new("opencode").arg("reload").status();
-        let status = Command::new("opencode").args(args).status()?;
-        std::process::exit(status.code().unwrap_or(0));
-    }
-
-    // local model
-    let name = model_alias(reference);
-    // ensure server running
-    if !is_running(&big_pid_file()) {
-        let log = big_log();
-        start_server(&ServerSpec {
-            pid_file: &big_pid_file(),
-            model: reference,
-            port: chat_port,
-            ctx: chat_ctx,
-            threads: env.threads,
-            log: &log,
-            ngl: &env.ngl,
-            jinja: true,
-        })?;
-        // wait
-        let _ = wait_ready(chat_port, &big_pid_file());
-    }
-    // set local model in opencode config (v2) and launch.
-    let path = opencode_config_path();
-    let _ = ensure_default_opencode_config(&path, Some((&name, chat_port, chat_ctx as usize)));
-    let _ = Command::new("opencode").arg("reload").status();
-    let status = Command::new("opencode").args(args).status()?;
+    let status = cmd.status()?;
     std::process::exit(status.code().unwrap_or(0));
 }
 
@@ -2382,5 +2295,79 @@ mod tests {
         assert!(last_entry_valid("-"));
         assert!(last_entry_valid("dl:repo/archivo.gguf"));
         assert!(!last_entry_valid("/ruta/que/no/existe.gguf"));
+    }
+
+    #[test]
+    fn derives_project_slug_and_crate_names() {
+        assert_eq!(project_slug("Mi-Proyecto.v2"), "mi_proyecto_v2");
+        assert_eq!(project_crate("Mi_Proyecto.v2"), "mi-proyecto-v2");
+        assert_eq!(project_slug("9lives"), "_9lives");
+        assert_eq!(project_crate("9lives"), "app-9lives");
+    }
+
+    #[test]
+    fn parses_code_args_and_dot_exception() {
+        let empty: Vec<String> = Vec::new();
+        assert_eq!(parse_code_args(&empty), CodeArgs::default());
+
+        let dot = vec![".".to_owned()];
+        assert_eq!(
+            parse_code_args(&dot),
+            CodeArgs {
+                tool: None,
+                use_cwd: true,
+                spawn_terminal: false,
+                extra: Vec::new(),
+            }
+        );
+
+        let agy_dot = vec![
+            "agy".to_owned(),
+            ".".to_owned(),
+            "--mode".to_owned(),
+            "plan".to_owned(),
+        ];
+        assert_eq!(
+            parse_code_args(&agy_dot),
+            CodeArgs {
+                tool: Some("agy".to_owned()),
+                use_cwd: true,
+                spawn_terminal: false,
+                extra: vec!["--mode".to_owned(), "plan".to_owned()],
+            }
+        );
+
+        let term_ide = vec!["--terminal".to_owned(), "ide".to_owned()];
+        assert_eq!(
+            parse_code_args(&term_ide),
+            CodeArgs {
+                tool: Some("ide".to_owned()),
+                use_cwd: false,
+                spawn_terminal: true,
+                extra: Vec::new(),
+            }
+        );
+    }
+
+    #[test]
+    fn scans_projects_and_skips_hidden_dirs() {
+        let base = std::env::temp_dir().join(format!("md-ai-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let alpha = base.join("alpha");
+        let beta = base.join("Beta");
+        let hidden = base.join(".hidden");
+        let _ = std::fs::create_dir_all(alpha.join(".git"));
+        let _ = std::fs::write(alpha.join("pyproject.toml"), "");
+        let _ = std::fs::write(alpha.join("Cargo.toml"), "");
+        let _ = std::fs::create_dir_all(&beta);
+        let _ = std::fs::create_dir_all(&hidden);
+
+        let found = scan_projects(&base);
+        let names: Vec<&str> = found.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["alpha", "Beta"]);
+        assert_eq!(found[0].label, "📁 alpha  [git · Python · Rust]");
+        assert_eq!(found[1].label, "📁 Beta");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
