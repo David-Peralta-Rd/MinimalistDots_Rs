@@ -5,6 +5,9 @@ members = ["installer"]
 prerelease = "disallow"
 exclude-newer = "2026-11-02T00:00:00Z"  # cooldown 7 dias
 
+[tool.pytest.ini_options]
+testpaths = ["installer/tests"]
+
 [tool.ruff]
 line-length = 100
 

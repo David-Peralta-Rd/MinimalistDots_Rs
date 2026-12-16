@@ -111,14 +111,12 @@ listo = "🔥 PRONTO! OTIMIZAÇÃO DE REDE APLICADA. VOCÊ PODE VERIFICAR O DNS 
 
 # Sub-step: AI for development.
 [ai]
-instalado = "IA PARA DESENVOLVIMENTO: MODELOS INSTALADOS EM"
+instalado = "IA PARA DESENVOLVIMENTO: MODELOS ANTIGRAVITY INSTALADOS EM"
 models_creado = "MODELS.ENV CRIADO (EDITE OS CAMINHOS DOS SEUS ARQUIVOS .GGUF):"
 models_existe = "MODELS.ENV JÁ EXISTE: NÃO TOCADO."
-api_creado = "API_MODELS.CONF CRIADO (APIS PARA AI-CODE):"
-claude_fallo = "NÃO FOI POSSÍVEL INSTALAR O CLAUDE CODE. TENTE MANUALMENTE: curl -fsSL https://claude.ai/install.sh | bash"
-opencode_fallo = "NÃO FOI POSSÍVEL INSTALAR O OPENCODE. TENTE MANUALMENTE: paru -S opencode-bin"
-opencode_config_fallo = "NÃO FOI POSSÍVEL GERAR A CONFIG DO OPENCODE. VERIFIQUE models.env E EXECUTE: ai-config"
-siguiente = "SEGUINTE (EM UM NOVO TERMINAL): ai-doctor  →  ai-up chat  →  ai-bench  →  ai-new MEU-PROJETO"
+antigravity_aviso = "AVISO: NEM 'agy' NEM 'antigravity-ide' ENCONTRADOS NO PATH. INSTALE O ANTIGRAVITY PARA USAR ai-code."
+config_fallo = "NÃO FOI POSSÍVEL VERIFICAR O AMBIENTE COM `md ai config`. VERIFIQUE SE `md` ESTÁ NO PATH."
+siguiente = "SEGUINTE (EM UM NOVO TERMINAL): ai-config  →  ai-new MEU-PROJETO  →  ai-code"
 
 
 # Desktop tools (`md`): menus, OSD and notifications (H7).

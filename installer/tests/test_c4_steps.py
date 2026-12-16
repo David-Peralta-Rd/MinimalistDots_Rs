@@ -96,15 +96,13 @@ def test_ai_copies_templates_and_configs(
     (paths.ai_src / "templates" / "project" / "AGENTS.md").write_text("# agents\n")
     (paths.ai_src / "config").mkdir(parents=True)
     (paths.ai_src / "config" / "models.env.example").write_text("# models\n")
-    (paths.ai_src / "config" / "api_models.conf.example").write_text("# api\n")
 
     ctx = Context(paths=paths, dry_run=False, language="es")
-    # Evita subprocesos (paru, md ai config): simula que opencode ya está y run_ok es True.
-    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/opencode")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/agy")
     monkeypatch.setattr(Context, "run_ok", lambda _self, *_a, **_k: True)
 
     ai.run(ctx)
 
     assert (paths.ai_dir / "templates" / "project" / "AGENTS.md").exists()
     assert (paths.ai_conf / "models.env").exists()
-    assert (paths.ai_conf / "api_models.conf").exists()
+    assert (paths.home / ".gemini" / "config").is_dir()

@@ -111,14 +111,12 @@ listo = "🔥 TERMINÉ ! OPTIMISATION RÉSEAU APPLIQUÉE. VOUS POUVEZ VÉRIFIER 
 
 # Sous-étape : IA pour le développement.
 [ai]
-instalado = "IA POUR LE DÉVELOPPEMENT : MODÈLES INSTALLÉS DANS"
+instalado = "IA POUR LE DÉVELOPPEMENT : MODÈLES ANTIGRAVITY INSTALLÉS DANS"
 models_creado = "MODELS.ENV CRÉÉ (MODIFIEZ LES CHEMINS DE VOS FICHIERS .GGUF) :"
 models_existe = "MODELS.ENV EXISTE DÉJÀ : NON MODIFIÉ."
-api_creado = "API_MODELS.CONF CRÉÉ (APIS POUR AI-CODE) :"
-claude_fallo = "IMPOSSIBLE D'INSTALLER CLAUDE CODE. ESSAYEZ MANUELLEMENT : curl -fsSL https://claude.ai/install.sh | bash"
-opencode_fallo = "IMPOSSIBLE D'INSTALLER OPENCODE. ESSAYEZ MANUELLEMENT : paru -S opencode-bin"
-opencode_config_fallo = "IMPOSSIBLE DE GÉNÉRER LA CONFIG OPENCODE. VÉRIFIEZ models.env ET EXÉCUTEZ : ai-config"
-siguiente = "SUIVANT (DANS UN NOUVEAU TERMINAL) : ai-doctor  →  ai-up chat  →  ai-bench  →  ai-new MON-PROJET"
+antigravity_aviso = "AVIS : NI 'agy' NI 'antigravity-ide' TROUVÉ DANS PATH. INSTALLEZ ANTIGRAVITY POUR UTILISER ai-code."
+config_fallo = "IMPOSSIBLE DE VÉRIFIER L'ENVIRONNEMENT AVEC `md ai config`. VÉRIFIEZ QUE `md` EST DANS PATH."
+siguiente = "SUIVANT (DANS UN NOUVEAU TERMINAL) : ai-config  →  ai-new MON-PROJET  →  ai-code"
 
 
 # Outils de bureau (`md`) : menus, OSD et notifications (H7).

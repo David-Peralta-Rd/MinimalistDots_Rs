@@ -1,4 +1,4 @@
-"""Paso: IA para desarrollo (bk8_ai.sh). Plantillas, models.env, Claude Code y OpenCode."""
+"""Paso: IA para desarrollo. Plantillas Antigravity, models.env y verificación de agy."""
 
 import shutil
 
@@ -11,7 +11,6 @@ ORDER = 56
 def run(ctx: Context) -> None:
     templates_src = ctx.paths.ai_src / "templates"
     models_example = ctx.paths.ai_src / "config" / "models.env.example"
-    api_example = ctx.paths.ai_src / "config" / "api_models.conf.example"
     if not templates_src.is_dir() or not models_example.is_file():
         raise StepError(f"{ctx.t('comun.configuracion_no_encontrada')} {ctx.paths.ai_src}")
 
@@ -25,10 +24,9 @@ def run(ctx: Context) -> None:
         shutil.copytree(templates_src, templates_dest)
         ctx.paths.ai_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(models_example, ctx.paths.ai_dir / "models.env.example")
-        shutil.copy2(api_example, ctx.paths.ai_dir / "api_models.conf.example")
     print(ctx.t("ai.instalado"), ctx.paths.ai_dir)
 
-    # models.env: configuración del usuario, se crea una sola vez.
+    # models.env: configuración de LLM local, se crea una sola vez.
     models_env = ctx.paths.ai_conf / "models.env"
     if models_env.exists():
         print(ctx.t("ai.models_existe"))
@@ -38,24 +36,14 @@ def run(ctx: Context) -> None:
             shutil.copy2(models_example, models_env)
         print(ctx.t("ai.models_creado"), models_env)
 
-    # api_models.conf: APIs externas, también una sola vez.
-    api_conf = ctx.paths.ai_conf / "api_models.conf"
-    if not api_conf.exists() and not ctx.dry_run:
-        shutil.copy2(api_example, api_conf)
-        print(ctx.t("ai.api_creado"), api_conf)
+    # Carpeta global de configuración de Antigravity.
+    gemini_conf = ctx.paths.home / ".gemini" / "config"
+    if not ctx.dry_run:
+        gemini_conf.mkdir(parents=True, exist_ok=True)
 
-    # Claude Code (herramienta por defecto de `ai-code`): instalador nativo oficial.
-    claude_local = ctx.paths.home / ".local" / "bin" / "claude"
-    if not shutil.which("claude") and not claude_local.is_file() and not ctx.dry_run:
-        if not ctx.run_ok(["sh", "-c", "curl -fsSL https://claude.ai/install.sh | bash"]):
-            print(ctx.t("ai.claude_fallo"))
-
-    # OpenCode (modelos locales): repos oficiales y, si no está, el AUR. Un fallo no detiene nada.
-    if not shutil.which("opencode") and not ctx.dry_run:
-        if not ctx.run_ok(["paru", "-S", "--needed", "--noconfirm", "opencode"]):
-            ctx.run_ok(["paru", "-S", "--needed", "--noconfirm", "opencode-bin"])
-
-        from pathlib import Path
+    # Comprueba que agy o antigravity-ide estén presentes (aviso no bloqueante).
+    if not shutil.which("agy") and not shutil.which("antigravity-ide") and not ctx.dry_run:
+        print(ctx.t("ai.antigravity_aviso"))
 
     # Localiza el binario `md` (instalado por el paso `rust`).
     md_bin = shutil.which("md")
@@ -64,11 +52,10 @@ def run(ctx: Context) -> None:
         if candidate.is_file():
             md_bin = str(candidate)
 
-    # Config de OpenCode desde models.env (best-effort, `md ai config`).
     if md_bin is not None:
         if not ctx.run_ok([md_bin, "ai", "config"]):
-            print(ctx.t("ai.opencode_config_fallo"))
+            print(ctx.t("ai.config_fallo"))
     else:
-        print(ctx.t("ai.opencode_config_fallo"))
+        print(ctx.t("ai.config_fallo"))
 
     print(ctx.t("ai.siguiente"))
