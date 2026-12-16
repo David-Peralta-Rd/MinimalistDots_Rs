@@ -56,7 +56,7 @@ paquetes = ["zbar", "grim", "slurp", "swappy", "libnotify", "tesseract", "wl-cli
 nombre = "programming"
 origen = "aur"
 obligatorio = false
-paquetes = ["uv", "docker", "github-cli", "docker-buildx", "drawio-desktop", "docker-compose", "visual-studio-code-bin"]
+paquetes = ["uv", "docker", "github-cli", "docker-buildx", "drawio-desktop", "docker-compose", "antigravity-ide", "antigravity-cli"]
 
 [[grupo]]
 nombre = "screenrecord"
