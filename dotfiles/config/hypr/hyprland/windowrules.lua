@@ -26,10 +26,10 @@ Rules.forClass("programing-terminal"):custom({
 
 -- Reglas para terminal flotante de Antigravity CLI (agy)
 Rules.forClass("programing-terminal-agy"):custom({
-    name   = "move-programing-terminal-agy",
-    size   = "72% 78%",
-    center = true,
-    float  = true,
+    name  = "move-programing-terminal-agy",
+    size  = "monitor_w/3.45 monitor_h/2.92",
+    move  = "monitor_w*0.004 monitor_h/1.545",
+    float = true,
 })
 
 -- (Las ventanas md.* eran de Slint y ya no existen: la UI es QuickShell/layer-shell.)
