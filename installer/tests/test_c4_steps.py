@@ -92,8 +92,11 @@ def test_ai_copies_templates_and_configs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     paths = _paths(tmp_path)
-    (paths.ai_src / "templates" / "project").mkdir(parents=True)
+    (paths.ai_src / "templates" / "project" / ".agents" / "rules").mkdir(parents=True)
     (paths.ai_src / "templates" / "project" / "AGENTS.md").write_text("# agents\n")
+    (paths.ai_src / "templates" / "project" / ".agents" / "rules" / "ui-design.md").write_text(
+        "# ui\n"
+    )
     (paths.ai_src / "config").mkdir(parents=True)
     (paths.ai_src / "config" / "models.env.example").write_text("# models\n")
 
@@ -104,5 +107,7 @@ def test_ai_copies_templates_and_configs(
     ai.run(ctx)
 
     assert (paths.ai_dir / "templates" / "project" / "AGENTS.md").exists()
+    assert (paths.ai_dir / "templates" / "project" / ".agents" / "rules" / "ui-design.md").exists()
     assert (paths.ai_conf / "models.env").exists()
     assert (paths.home / ".gemini" / "config").is_dir()
+    assert (paths.home / ".gemini" / "config" / "rules" / "ui-design.md").exists()
