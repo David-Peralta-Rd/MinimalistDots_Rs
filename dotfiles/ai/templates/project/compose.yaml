@@ -1,0 +1,18 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ROOT: /app
+      APP_ENV: prod
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-m", "__PROJECT_SLUG__", "--health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
