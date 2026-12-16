@@ -72,7 +72,7 @@ kb:category("Productividad")
   :exec("ALT+SHIFT+L", vars.llm_menu, "IA local: elegir modelos / apagar servidores / Local AI: pick models / stop servers")
   :exec("ALT+L", vars.language, "Cambiar idioma / Change language")
   :exec("I", vars.emoji, "Emojis: copiar al portapapeles / Emojis: copy to clipboard")
-  :exec("SHIFT+F", vars.terminal_float_opencode, "Abrir terminal flotante opencode / Open floating terminal opencode")
+  :exec("SHIFT+F", vars.ai_projects, "Abrir proyecto en Antigravity (agy / IDE) / Open project in Antigravity (agy / IDE)")
 
 -- ---------------------------------------------------------
 -- NAVEGACIÓN Y ESPACIOS DE TRABAJO

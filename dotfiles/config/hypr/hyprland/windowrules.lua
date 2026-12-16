@@ -24,12 +24,12 @@ Rules.forClass("programing-terminal"):custom({
     float = true,
 })
 
--- Reglas para terminal flotante de open code
-Rules.forClass("programing-terminal-opencode"):custom({
-    name = "move-programing-terminal-opencode",
-    size = "monitor_w/3.45 monitor_h/2.92",
-    move = "monitor_w*0.004 monitor_h/1.545",
-    float = true,
+-- Reglas para terminal flotante de Antigravity CLI (agy)
+Rules.forClass("programing-terminal-agy"):custom({
+    name   = "move-programing-terminal-agy",
+    size   = "72% 78%",
+    center = true,
+    float  = true,
 })
 
 -- (Las ventanas md.* eran de Slint y ya no existen: la UI es QuickShell/layer-shell.)

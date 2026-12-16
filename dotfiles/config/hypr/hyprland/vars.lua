@@ -11,12 +11,12 @@ return {
 -- ======================== --
     terminal        = "footclient",
     terminal_float  = "footclient --app-id=programing-terminal",
-    terminal_float_opencode  = "footclient --app-id=programing-terminal-opencode",
+    ai_projects     = MD .. " ai code --terminal",
     fileManager     = "dolphin",
     menu            = MD .. " launcher",
     browser         = "brave",
     mainMod         = "SUPER",
-    editor          = "code",
+    editor          = "antigravity-ide",
     hyprlock        = "loginctl lock-session",
 
 -- =========================== --
