@@ -36,9 +36,10 @@ def run(ctx: Context) -> None:
             shutil.copy2(models_example, models_env)
         print(ctx.t("ai.models_creado"), models_env)
 
-    # Carpeta global de configuración y reglas de Antigravity.
+    # Carpeta global de configuración, reglas y skills de Antigravity.
     gemini_conf = ctx.paths.home / ".gemini" / "config"
     rules_src = templates_src / "project" / ".agents" / "rules"
+    idea_skill_src = templates_src / "project" / ".agents" / "skills" / "idea"
     if not ctx.dry_run:
         gemini_conf.mkdir(parents=True, exist_ok=True)
         if rules_src.is_dir():
@@ -46,6 +47,10 @@ def run(ctx: Context) -> None:
             rules_dest.mkdir(parents=True, exist_ok=True)
             for rule_file in rules_src.glob("*.md"):
                 shutil.copy2(rule_file, rules_dest / rule_file.name)
+        if idea_skill_src.is_dir():
+            skill_dest = gemini_conf / "skills" / "idea"
+            shutil.rmtree(skill_dest, ignore_errors=True)
+            shutil.copytree(idea_skill_src, skill_dest)
 
     # Comprueba que agy o antigravity-ide estén presentes (aviso no bloqueante).
     if not shutil.which("agy") and not shutil.which("antigravity-ide") and not ctx.dry_run:

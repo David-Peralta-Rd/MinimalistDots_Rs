@@ -35,6 +35,6 @@ Para construir y validar también el contenedor OCI + healthcheck real:
 ## Flujo en Antigravity
 - Usa `/plan` antes de cambios multi-archivo o de arquitectura.
 - Usa `/grill-me` cuando falte alinear requisitos o contratos de conexión.
-- Skills del proyecto en `.agents/skills/`: `project-bootstrap`, `verify-connections`, `new-module`.
+- Skills del proyecto en `.agents/skills/`: `idea`, `project-bootstrap`, `verify-connections`, `new-module`.
 - Reglas de diseño UI en `.agents/rules/ui-design.md`: aplicar siempre buenas prácticas responsive y bordes concéntricos matemáticos ($R_{\text{int}} = \max(0, R_{\text{ext}} - P - B)$) con contenedor/borde flotante interior en cualquier interfaz.
 - No hagas commit automático salvo petición explícita del usuario.
