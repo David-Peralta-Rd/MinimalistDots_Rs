@@ -1,0 +1,15 @@
+[package]
+name = "__PROJECT_CRATE__-native"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+__PROJECT_CRATE__-core = { path = "../core" }
+pyo3 = { version = "0.30", features = ["extension-module"] }
+
+[lints]
+workspace = true

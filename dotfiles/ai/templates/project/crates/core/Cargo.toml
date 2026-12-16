@@ -1,0 +1,10 @@
+[package]
+name = "__PROJECT_CRATE__-core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "__PROJECT_SLUG___core"
+
+[lints]
+workspace = true

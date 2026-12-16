@@ -1,0 +1,79 @@
+[build-system]
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "__PROJECT_CRATE__"
+version = "0.1.0"
+description = "__PROJECT__ — Orquestación Python + núcleo Rust"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.1",
+    "mypy>=1.15",
+    "pytest>=8.3",
+    "ruff>=0.9",
+]
+
+[project.scripts]
+__PROJECT_CRATE__ = "__PROJECT_SLUG__.__main__:main"
+
+[tool.maturin]
+python-source = "src"
+module-name = "__PROJECT_SLUG__._native"
+manifest-path = "crates/native/Cargo.toml"
+features = ["pyo3/extension-module"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S", "UP", "N"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+"tools/**" = ["S404", "S603"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "src"
+packages = ["__PROJECT_SLUG__"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --tb=short"
+
+[tool.importlinter]
+root_package = "__PROJECT_SLUG__"
+
+[[tool.importlinter.contracts]]
+name = "Los módulos de negocio son independientes entre sí"
+type = "independence"
+modules = [
+    "__PROJECT_SLUG__.modules.*",
+]
+
+[[tool.importlinter.contracts]]
+name = "El kernel no depende de los módulos de negocio"
+type = "forbidden"
+source_modules = [
+    "__PROJECT_SLUG__.kernel",
+]
+forbidden_modules = [
+    "__PROJECT_SLUG__.modules",
+]
+
+[[tool.importlinter.contracts]]
+name = "Solo kernel.native importa la extensión Rust _native"
+type = "forbidden"
+source_modules = [
+    "__PROJECT_SLUG__.modules",
+]
+forbidden_modules = [
+    "__PROJECT_SLUG__._native",
+]
