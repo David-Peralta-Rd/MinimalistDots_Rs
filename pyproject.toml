@@ -4,6 +4,7 @@ members = ["installer"]
 [tool.uv]
 prerelease = "disallow"
 exclude-newer = "2026-11-02T00:00:00Z"  # cooldown 7 dias
+exclude-newer-package = { uv-build = false }
 
 [tool.pytest.ini_options]
 testpaths = ["installer/tests"]
