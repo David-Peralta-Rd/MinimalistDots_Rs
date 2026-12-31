@@ -105,7 +105,7 @@ def test_ai_copies_templates_and_configs(
     (paths.ai_src / "config" / "models.env.example").write_text("# models\n")
 
     ctx = Context(paths=paths, dry_run=False, language="es")
-    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/agy")
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/antigravity")
     monkeypatch.setattr(Context, "run_ok", lambda _self, *_a, **_k: True)
 
     ai.run(ctx)

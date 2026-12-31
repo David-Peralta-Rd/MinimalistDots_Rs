@@ -114,7 +114,7 @@ listo = "🔥 TERMINÉ ! OPTIMISATION RÉSEAU APPLIQUÉE. VOUS POUVEZ VÉRIFIER 
 instalado = "IA POUR LE DÉVELOPPEMENT : MODÈLES ANTIGRAVITY INSTALLÉS DANS"
 models_creado = "MODELS.ENV CRÉÉ (MODIFIEZ LES CHEMINS DE VOS FICHIERS .GGUF) :"
 models_existe = "MODELS.ENV EXISTE DÉJÀ : NON MODIFIÉ."
-antigravity_aviso = "AVIS : NI 'agy' NI 'antigravity-ide' TROUVÉ DANS PATH. INSTALLEZ ANTIGRAVITY POUR UTILISER ai-code."
+antigravity_aviso = "AVIS : NI 'antigravity' NI 'antigravity-ide' TROUVÉ DANS PATH. INSTALLEZ ANTIGRAVITY POUR UTILISER ai-code."
 config_fallo = "IMPOSSIBLE DE VÉRIFIER L'ENVIRONNEMENT AVEC `md ai config`. VÉRIFIEZ QUE `md` EST DANS PATH."
 siguiente = "SUIVANT (DANS UN NOUVEAU TERMINAL) : ai-config  →  ai-new MON-PROJET  →  ai-code"
 

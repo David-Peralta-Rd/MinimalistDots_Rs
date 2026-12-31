@@ -11,7 +11,7 @@ return {
 -- ======================== --
     terminal        = "footclient",
     terminal_float  = "footclient --app-id=programing-terminal",
-    ai_projects     = MD .. " ai code --terminal",
+    ai_projects     = MD .. " ai code antigravity",
     fileManager     = "dolphin",
     menu            = MD .. " launcher",
     browser         = "brave",

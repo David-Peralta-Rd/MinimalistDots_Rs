@@ -114,7 +114,7 @@ listo = "🔥 PRONTO! OTIMIZAÇÃO DE REDE APLICADA. VOCÊ PODE VERIFICAR O DNS 
 instalado = "IA PARA DESENVOLVIMENTO: MODELOS ANTIGRAVITY INSTALADOS EM"
 models_creado = "MODELS.ENV CRIADO (EDITE OS CAMINHOS DOS SEUS ARQUIVOS .GGUF):"
 models_existe = "MODELS.ENV JÁ EXISTE: NÃO TOCADO."
-antigravity_aviso = "AVISO: NEM 'agy' NEM 'antigravity-ide' ENCONTRADOS NO PATH. INSTALE O ANTIGRAVITY PARA USAR ai-code."
+antigravity_aviso = "AVISO: NEM 'antigravity' NEM 'antigravity-ide' ENCONTRADOS NO PATH. INSTALE O ANTIGRAVITY PARA USAR ai-code."
 config_fallo = "NÃO FOI POSSÍVEL VERIFICAR O AMBIENTE COM `md ai config`. VERIFIQUE SE `md` ESTÁ NO PATH."
 siguiente = "SEGUINTE (EM UM NOVO TERMINAL): ai-config  →  ai-new MEU-PROJETO  →  ai-code"
 

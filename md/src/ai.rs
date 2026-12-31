@@ -75,7 +75,7 @@ pub enum AiCommand {
         #[arg(short = 'd', long)]
         desc: Option<String>,
     },
-    /// Abre Antigravity CLI (`agy`) o Antigravity IDE (`antigravity-ide`).
+    /// Abre Antigravity (`antigravity`) o Antigravity IDE (`antigravity-ide`).
     Code {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
@@ -1722,12 +1722,16 @@ fn config() -> Result<(), Box<dyn std::error::Error>> {
         tpl.display()
     );
     println!(
-        "{} Antigravity CLI (agy)",
-        if command_exists("agy") { "✔" } else { "✘" }
+        "{} Antigravity (antigravity)",
+        if command_exists("antigravity") || command_exists("antigravity-app") {
+            "✔"
+        } else {
+            "✘"
+        }
     );
     println!(
         "{} Antigravity IDE (antigravity-ide)",
-        if command_exists("antigravity-ide") || command_exists("antigravity") {
+        if command_exists("antigravity-ide") {
             "✔"
         } else {
             "✘"
@@ -2018,7 +2022,7 @@ fn new_project(
     println!("siguiente:");
     println!("  1) cd {name} && uv sync");
     println!("  2) ./tools/verify.sh");
-    println!("  3) ai-code   (abre Antigravity CLI `agy` o Antigravity IDE)");
+    println!("  3) ai-code   (abre Antigravity o Antigravity IDE)");
     Ok(())
 }
 
@@ -2038,7 +2042,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
 }
 
 // ==============================================================================
-// CODE (Antigravity CLI `agy` y Antigravity IDE con selector en ~/projects)
+// CODE (Antigravity y Antigravity IDE con selector en ~/projects)
 // ==============================================================================
 
 fn projects_dir() -> PathBuf {
@@ -2107,7 +2111,7 @@ fn scan_projects(dir: &Path) -> Vec<ProjectEntry> {
 struct CodeArgs {
     tool: Option<String>,
     use_cwd: bool,
-    spawn_terminal: bool,
+    detach: bool,
     extra: Vec<String>,
 }
 
@@ -2115,10 +2119,10 @@ fn parse_code_args(args: &[String]) -> CodeArgs {
     let mut parsed = CodeArgs::default();
     for arg in args {
         match arg.as_str() {
-            "--terminal" | "--float" => parsed.spawn_terminal = true,
+            "--detach" | "--terminal" | "--float" => parsed.detach = true,
             "." => parsed.use_cwd = true,
-            "agy" | "cli" if parsed.tool.is_none() && parsed.extra.is_empty() => {
-                parsed.tool = Some("agy".to_owned());
+            "app" | "antigravity" if parsed.tool.is_none() && parsed.extra.is_empty() => {
+                parsed.tool = Some("antigravity".to_owned());
             }
             "ide" | "antigravity-ide" if parsed.tool.is_none() && parsed.extra.is_empty() => {
                 parsed.tool = Some("ide".to_owned());
@@ -2158,7 +2162,7 @@ fn pick_project_dir() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     Ok(selected)
 }
 
-/// `ai-code [--terminal] [agy|cli|ide] [.] [args…]`:
+/// `ai-code [--detach] [antigravity|app|ide] [.] [args…]`:
 /// Siempre pregunta qué proyecto de `~/projects` abrir vía QuickShell, salvo si se pasa `.`.
 fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let parsed = parse_code_args(args);
@@ -2179,12 +2183,12 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let tool = match parsed.tool {
         Some(tool) => tool,
         None => {
-            let cli_label = "Antigravity CLI  (agy)".to_owned();
+            let app_label = "Antigravity  (antigravity)".to_owned();
             let ide_label = "Antigravity IDE  (antigravity-ide)".to_owned();
-            let labels = vec![cli_label.clone(), ide_label];
+            let labels = vec![app_label.clone(), ide_label];
             let prompt = format!("{project_name} — ¿qué entorno abrir?");
             match choose(&prompt, &labels) {
-                Some(choice) if choice == cli_label => "agy".to_owned(),
+                Some(choice) if choice == app_label => "antigravity".to_owned(),
                 Some(_) => "ide".to_owned(),
                 None => {
                     println!("cancelado.");
@@ -2194,60 +2198,48 @@ fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let spawn_terminal = parsed.spawn_terminal || !std::io::stdin().is_terminal();
-    if tool == "agy" {
-        code_agy(&project_dir, &parsed.extra, spawn_terminal)
+    let detach = parsed.detach || !std::io::stdin().is_terminal();
+    if tool == "antigravity" {
+        code_antigravity(&project_dir, &parsed.extra)
     } else {
-        code_ide(&project_dir, &parsed.extra, spawn_terminal)
+        code_ide(&project_dir, &parsed.extra, detach)
     }
 }
 
-fn code_agy(
+fn launch_detached(
+    bin: &str,
     project_dir: &Path,
     args: &[String],
-    spawn_terminal: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if !command_exists("agy") {
-        let msg = "agy (Antigravity CLI) no está instalado o no está en PATH.";
-        eprintln!("{msg}");
-        notify("Antigravity CLI", msg);
-        return Ok(());
-    }
-    if spawn_terminal {
-        if command_exists("footclient") {
-            let mut cmd = Command::new("footclient");
-            cmd.arg("--app-id=programing-terminal-agy")
-                .arg("--working-directory")
-                .arg(project_dir)
-                .arg("--no-wait")
-                .arg("agy")
-                .args(args);
-            if cmd.status().is_ok_and(|s| s.success()) {
-                return Ok(());
-            }
-        }
-        if command_exists("foot") {
-            Command::new("foot")
-                .arg("--app-id=programing-terminal-agy")
-                .arg("--working-directory")
-                .arg(project_dir)
-                .arg("agy")
-                .args(args)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()?;
-            return Ok(());
-        }
-        eprintln!("no se encontró footclient ni foot para abrir la terminal de agy.");
-        return Ok(());
-    }
-
-    let status = Command::new("agy")
-        .current_dir(project_dir)
+    let mut cmd = if command_exists("setsid") {
+        let mut c = Command::new("setsid");
+        c.arg(bin);
+        c
+    } else {
+        Command::new(bin)
+    };
+    cmd.current_dir(project_dir)
+        .arg(project_dir)
         .args(args)
-        .status()?;
-    std::process::exit(status.code().unwrap_or(0));
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    Ok(())
+}
+
+fn code_antigravity(project_dir: &Path, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let bin = if command_exists("antigravity") {
+        "antigravity"
+    } else if command_exists("antigravity-app") {
+        "antigravity-app"
+    } else {
+        let msg = "antigravity no está instalado o no está en PATH.";
+        eprintln!("{msg}");
+        notify("Antigravity", msg);
+        return Ok(());
+    };
+    launch_detached(bin, project_dir, args)
 }
 
 fn code_ide(
@@ -2255,26 +2247,20 @@ fn code_ide(
     args: &[String],
     detach: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let bin = if command_exists("antigravity-ide") {
-        "antigravity-ide"
-    } else if command_exists("antigravity") {
-        "antigravity"
-    } else {
+    if !command_exists("antigravity-ide") {
         let msg = "antigravity-ide no está instalado o no está en PATH.";
         eprintln!("{msg}");
         notify("Antigravity IDE", msg);
         return Ok(());
-    };
-    let mut cmd = Command::new(bin);
-    cmd.arg(project_dir).args(args);
-    if detach {
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        return Ok(());
     }
-    let status = cmd.status()?;
+    if detach {
+        return launch_detached("antigravity-ide", project_dir, args);
+    }
+    let status = Command::new("antigravity-ide")
+        .current_dir(project_dir)
+        .arg(project_dir)
+        .args(args)
+        .status()?;
     std::process::exit(status.code().unwrap_or(0));
 }
 
@@ -2316,34 +2302,33 @@ mod tests {
             CodeArgs {
                 tool: None,
                 use_cwd: true,
-                spawn_terminal: false,
+                detach: false,
                 extra: Vec::new(),
             }
         );
 
-        let agy_dot = vec![
-            "agy".to_owned(),
+        let app_dot = vec![
+            "antigravity".to_owned(),
             ".".to_owned(),
-            "--mode".to_owned(),
-            "plan".to_owned(),
+            "--ozone-platform-hint=auto".to_owned(),
         ];
         assert_eq!(
-            parse_code_args(&agy_dot),
+            parse_code_args(&app_dot),
             CodeArgs {
-                tool: Some("agy".to_owned()),
+                tool: Some("antigravity".to_owned()),
                 use_cwd: true,
-                spawn_terminal: false,
-                extra: vec!["--mode".to_owned(), "plan".to_owned()],
+                detach: false,
+                extra: vec!["--ozone-platform-hint=auto".to_owned()],
             }
         );
 
-        let term_ide = vec!["--terminal".to_owned(), "ide".to_owned()];
+        let detach_ide = vec!["--detach".to_owned(), "ide".to_owned()];
         assert_eq!(
-            parse_code_args(&term_ide),
+            parse_code_args(&detach_ide),
             CodeArgs {
                 tool: Some("ide".to_owned()),
                 use_cwd: false,
-                spawn_terminal: true,
+                detach: true,
                 extra: Vec::new(),
             }
         );

@@ -152,9 +152,14 @@ ShellRoot {
                             Image {
                                 width: 26
                                 height: 26
-                                source: modelData.icon ? ("file://" + modelData.icon) : ""
+                                sourceSize: Qt.size(52, 52)
+                                source: modelData.icon
+                                    ? ("file://" + encodeURI(modelData.icon).replace(/#/g, "%23").replace(/\?/g, "%3F"))
+                                    : ""
                                 visible: !!modelData.icon
                                 fillMode: Image.PreserveAspectFit
+                                smooth: true
+                                asynchronous: true
                             }
                             Text {
                                 text: modelData.label || ""

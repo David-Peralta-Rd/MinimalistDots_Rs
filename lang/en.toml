@@ -114,7 +114,7 @@ listo = "🔥 DONE! NETWORK OPTIMIZATION APPLIED. YOU CAN CHECK DNS WITH: resolv
 instalado = "AI FOR DEVELOPMENT: ANTIGRAVITY TEMPLATES INSTALLED IN"
 models_creado = "MODELS.ENV CREATED (EDIT THE PATHS OF YOUR .GGUF FILES):"
 models_existe = "MODELS.ENV ALREADY EXISTS: LEFT UNTOUCHED."
-antigravity_aviso = "NOTICE: NEITHER 'agy' NOR 'antigravity-ide' WAS FOUND IN PATH. INSTALL ANTIGRAVITY TO USE ai-code."
+antigravity_aviso = "NOTICE: NEITHER 'antigravity' NOR 'antigravity-ide' WAS FOUND IN PATH. INSTALL ANTIGRAVITY TO USE ai-code."
 config_fallo = "COULD NOT VERIFY ENVIRONMENT WITH `md ai config`. CHECK THAT `md` IS IN PATH."
 siguiente = "NEXT (IN A NEW TERMINAL): ai-config  →  ai-new MY-PROJECT  →  ai-code"
 

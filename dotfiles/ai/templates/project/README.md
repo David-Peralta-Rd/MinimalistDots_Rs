@@ -5,7 +5,7 @@ Base modular **Python + Rust (PyO3)** con kernel de rutas centralizado, verifica
 ## Estructura
 
 ```text
-├── AGENTS.md                        # Reglas del proyecto para Antigravity IDE y agy CLI
+├── AGENTS.md                        # Reglas del proyecto para Antigravity y Antigravity IDE
 ├── .agents/rules/                   # Reglas modulares de Antigravity (p. ej. diseño UI)
 ├── .agents/skills/                  # Skills nativas de Antigravity
 ├── crates/

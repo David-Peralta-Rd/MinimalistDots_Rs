@@ -24,11 +24,11 @@ Rules.forClass("programing-terminal"):custom({
     float = true,
 })
 
--- Reglas para terminal flotante de Antigravity CLI (agy)
-Rules.forClass("programing-terminal-agy"):custom({
-    name  = "move-programing-terminal-agy",
+-- Reglas para ventana flotante de Antigravity
+Rules.forClass("^([Aa]ntigravity(-app)?)$"):custom({
+    name  = "move-antigravity",
     size  = "monitor_w/3.45 monitor_h/2.92",
-    move  = "monitor_w*0.004 monitor_h/1.545",
+    move  = "monitor_w*0.004 monitor_h/1.632",
     float = true,
 })
 

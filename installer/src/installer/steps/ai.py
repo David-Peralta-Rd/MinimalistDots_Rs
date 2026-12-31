@@ -1,4 +1,4 @@
-"""Paso: IA para desarrollo. Plantillas Antigravity, models.env y verificación de agy."""
+"""Paso: IA para desarrollo. Plantillas Antigravity, models.env y verificación de Antigravity."""
 
 import shutil
 
@@ -52,8 +52,8 @@ def run(ctx: Context) -> None:
             shutil.rmtree(skill_dest, ignore_errors=True)
             shutil.copytree(idea_skill_src, skill_dest)
 
-    # Comprueba que agy o antigravity-ide estén presentes (aviso no bloqueante).
-    if not shutil.which("agy") and not shutil.which("antigravity-ide") and not ctx.dry_run:
+    # Comprueba que antigravity o antigravity-ide estén presentes (aviso no bloqueante).
+    if not shutil.which("antigravity") and not shutil.which("antigravity-ide") and not ctx.dry_run:
         print(ctx.t("ai.antigravity_aviso"))
 
     # Localiza el binario `md` (instalado por el paso `rust`).

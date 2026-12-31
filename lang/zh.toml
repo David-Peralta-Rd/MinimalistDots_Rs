@@ -114,7 +114,7 @@ listo = "🔥 完成！网络优化已应用。可使用以下命令检查 DNS�
 instalado = "开发用 AI：ANTIGRAVITY 模板已安装到"
 models_creado = "MODELS.ENV 已创建（编辑你的 .GGUF 文件路径）："
 models_existe = "MODELS.ENV 已存在：未修改。"
-antigravity_aviso = "提示：PATH 中未找到 'agy' 或 'antigravity-ide'。请安装 Antigravity 以使用 ai-code。"
+antigravity_aviso = "提示：PATH 中未找到 'antigravity' 或 'antigravity-ide'。请安装 Antigravity 以使用 ai-code。"
 config_fallo = "无法使用 `md ai config` 验证环境。请检查 `md` 是否在 PATH 中。"
 siguiente = "下一步（在新终端中）：ai-config  →  ai-new 我的项目  →  ai-code"
 

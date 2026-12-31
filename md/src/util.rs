@@ -108,6 +108,7 @@ pub fn thumbnail(path: &str) -> String {
         return cache_path.to_string_lossy().into_owned();
     }
     if let Ok(reader) = image::ImageReader::open(source)
+        && let Ok(reader) = reader.with_guessed_format()
         && let Ok(decoded) = reader.decode()
     {
         let thumb = decoded.thumbnail(128, 128);

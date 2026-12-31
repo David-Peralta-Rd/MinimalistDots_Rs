@@ -1,6 +1,6 @@
 # AGENTS.md — __PROJECT__
 
-Entorno de trabajo optimizado para **Google Antigravity** (`antigravity-ide` y `agy` CLI).
+Entorno de trabajo optimizado para **Google Antigravity** (`antigravity` y `antigravity-ide`).
 
 ## Stack y fronteras
 - **Python (`src/__PROJECT_SLUG__/`)**: orquestación, administración, entrada/salida y módulos de negocio.
