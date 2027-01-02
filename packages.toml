@@ -80,7 +80,7 @@ paquetes = ["parted", "mtools", "kpmcore", "ntfs-3g", "jfsutils", "xfsprogs", "e
 nombre = "ui"
 origen = "aur"
 obligatorio = false
-paquetes = ["ttf-jetbrains-mono-nerd", "noto-fonts-emoji", "libnotify", "wl-clipboard", "jq", "mpg123"]
+paquetes = ["ttf-jetbrains-mono-nerd", "noto-fonts-emoji", "libnotify", "wl-clipboard", "jq", "mpg123", "ironbar"]
 
 [[grupo]]
 nombre = "network"

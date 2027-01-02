@@ -65,6 +65,18 @@ def _raw(palette: dict[str, str], key: str, default: str = "#000000") -> str:
     return palette.get(key, default).lstrip("#")
 
 
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    raw = hex_color.lstrip("#")
+    if len(raw) != 6:
+        return (0, 0, 0)
+    return (int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16))
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    r, g, b = _hex_to_rgb(hex_color)
+    return f"rgba({r}, {g}, {b}, {alpha:.2f})"
+
+
 def generate_hyprlock_conf(palette: dict[str, str]) -> str:
     fondo = _raw(palette, "fondo", "#1e222a")
     texto = _raw(palette, "texto", "#abb2bf")
@@ -203,5 +215,47 @@ QtObject {{
     readonly property color contrasteClaro: "{c("texto_contraste_claro")}"
     readonly property color contrasteOscuro: "{c("texto_contraste_oscuro")}"
     readonly property color overlay: "{c("overlay")}"
+}}
+'''
+
+
+def generate_ironbar_colors_css(palette: dict[str, str]) -> str:
+    """Genera `colors.css` para Ironbar desde `theme/palette.toml`."""
+    fondo = palette.get("fondo", "#0d0f14")
+    tarjeta = palette.get("tarjeta", "#13161e")
+    superficie = palette.get("superficie", "#1a1e29")
+    hover = palette.get("hover", "#232837")
+    seleccion = palette.get("seleccion", "#2b3142")
+    borde_inactivo = palette.get("borde_inactivo", "#3d3932")
+    borde_activo = palette.get("borde_activo", "#d4af6a")
+    acento_azul = palette.get("acento_azul", "#6b8fb8")
+    acento_verde = palette.get("acento_verde", "#6fa882")
+    texto = palette.get("texto", "#d8d2c5")
+    texto_claro = palette.get("texto_contraste_claro", "#efeae0")
+
+    return f'''/* Autogenerado desde theme/palette.toml. NO EDITES ESTE ARCHIVO A MANO. */
+:root {{
+    --md-fondo: {fondo};
+    --md-tarjeta: {tarjeta};
+    --md-superficie: {superficie};
+    --md-hover: {hover};
+    --md-seleccion: {seleccion};
+    --md-borde-inactivo: {borde_inactivo};
+    --md-borde-activo: {borde_activo};
+    --md-acento: {acento_azul};
+    --md-acento-verde: {acento_verde};
+    --md-texto: {texto};
+    --md-texto-claro: {texto_claro};
+
+    --bar-outer-bg: {_rgba(fondo, 0.86)};
+    --bar-outer-border: {_rgba(borde_inactivo, 0.94)};
+    --bar-inner-bg: {_rgba(tarjeta, 0.62)};
+    --bar-inner-border: {_rgba(borde_activo, 0.62)};
+    --bar-item-bg: {_rgba(superficie, 0.68)};
+    --bar-item-idle-bg: {_rgba(superficie, 0.45)};
+    --bar-item-border: {_rgba(borde_inactivo, 0.65)};
+    --bar-item-hover-bg: {_rgba(seleccion, 0.80)};
+    --bar-item-hover-border: {_rgba(acento_azul, 0.75)};
+    --bar-item-active-border: {_rgba(borde_activo, 0.92)};
 }}
 '''

@@ -60,6 +60,10 @@ def test_run_deploys_backs_up_and_restores(tmp_path: Path, monkeypatch: pytest.M
     colors = paths.config / "hypr" / "hyprland" / "colors.lua"
     assert colors.exists()
     assert 'hex = "#1e222a"' in colors.read_text()
+    # colors.css de ironbar regenerado desde la paleta.
+    ironbar_colors = paths.config / "ironbar" / "colors.css"
+    assert ironbar_colors.exists()
+    assert "--md-fondo: #1e222a;" in ironbar_colors.read_text()
     # custom/ del usuario restaurado tras el despliegue.
     assert (paths.config / "hypr" / "custom" / "keep.lua").exists()
     # Backup con timestamp de la config previa.
