@@ -53,8 +53,8 @@ pub use launcher::{
 };
 pub use menu::{MenuEntry, MenuMode, filter};
 pub use notify::{
-    Action, Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications,
-    format_menu_line, format_timestamp, parse_actions, parse_utc_offset,
+    Action, Notification, NotifyFilter, NotifyMetrics, PopupMetrics, PopupNotification, Urgency,
+    filter_notifications, format_menu_line, format_timestamp, parse_actions, parse_utc_offset,
 };
 pub use palette::{Palette, PaletteError};
 pub use pomodoro::{Phase, Pomodoro, PomodoroError, TickEvent};

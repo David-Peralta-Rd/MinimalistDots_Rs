@@ -286,6 +286,203 @@ impl NotifyMetrics {
     }
 }
 
+/// Notificación activa (toast/popup) enviada por `notifd` hacia la UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PopupNotification {
+    pub id: u64,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
+    pub urgency: String,
+    pub progress: i32,
+}
+
+impl PopupNotification {
+    pub fn is_critical(&self) -> bool {
+        self.urgency == "critical"
+    }
+}
+
+/// Geometría literal de los toasts basada en `Notifications.qml` con radios concéntricos exactos:
+/// `R_int = max(0, R_ext - P - B)` en cada nivel anidado.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PopupMetrics {
+    pub outer_border: f32,
+    pub inner_border: f32,
+    pub frame_gap: f32,
+    pub inner_pad: f32,
+    pub content_right_pad: f32,
+    pub content_gap: f32,
+    pub toast_gap: f32,
+    pub top_margin: f32,
+    pub right_margin: f32,
+    pub close_inset: f32,
+    pub close_btn_size: f32,
+    pub dot_size: f32,
+    pub progress_height: f32,
+    pub radius_outer: f32,
+    pub radius_inner: f32,
+    pub radius_badge: f32,
+    pub window_width: f32,
+    pub content_width: f32,
+    pub max_stack_height: f32,
+    pub font_size_app: f32,
+    pub line_height_app: f32,
+    pub font_size_summary: f32,
+    pub line_height_summary: f32,
+    pub font_size_body: f32,
+    pub line_height_body: f32,
+    pub font_size_close: f32,
+}
+
+fn estimate_word_wrapped_lines(text: &str, max_chars: usize) -> usize {
+    let cap = max_chars.max(8);
+    let mut total_lines = 0_usize;
+
+    for paragraph in text.split('\n') {
+        let mut line_len = 0_usize;
+        let mut para_lines = 0_usize;
+
+        for word in paragraph.split_whitespace() {
+            let wlen = word.chars().count();
+            if para_lines == 0 {
+                para_lines = 1;
+                if wlen <= cap {
+                    line_len = wlen;
+                } else {
+                    para_lines = wlen.div_ceil(cap);
+                    let rem = wlen % cap;
+                    line_len = if rem == 0 { cap } else { rem };
+                }
+            } else if line_len + 1 + wlen <= cap {
+                line_len += 1 + wlen;
+            } else if wlen <= cap {
+                para_lines += 1;
+                line_len = wlen;
+            } else {
+                para_lines += wlen.div_ceil(cap);
+                let rem = wlen % cap;
+                line_len = if rem == 0 { cap } else { rem };
+            }
+        }
+
+        total_lines += para_lines.max(1);
+    }
+
+    total_lines.max(1)
+}
+
+impl PopupMetrics {
+    /// Deriva medidas literales de `Notifications.qml` con radios concéntricos exactos.
+    pub fn from_screen(screen_w: f32, screen_h: f32) -> Self {
+        let w = screen_w.max(480.0);
+        let h = screen_h.max(480.0);
+
+        let outer_border = 1.0_f32;
+        let inner_border = 1.0_f32;
+        let frame_gap = 4.0_f32;
+        let inner_pad = 12.0_f32;
+        let content_right_pad = 34.0_f32;
+        let content_gap = 3.0_f32;
+        let toast_gap = 8.0_f32;
+        let top_margin = 10.0_f32;
+        let right_margin = 10.0_f32;
+        let close_inset = 6.0_f32;
+        let close_btn_size = 22.0_f32;
+        let dot_size = 6.0_f32;
+        let progress_height = 4.0_f32;
+
+        let radius_outer = 18.0_f32;
+        let radius_inner = (radius_outer - frame_gap - outer_border).max(0.0);
+        let radius_badge = (radius_inner - close_inset - inner_border).max(0.0);
+
+        let window_width = 340.0_f32.min((w * 0.90).floor()).max(260.0);
+        let content_width = (window_width
+            - 2.0 * (frame_gap + outer_border + inner_border)
+            - inner_pad
+            - content_right_pad)
+            .max(140.0);
+        let max_stack_height = (h - top_margin - 24.0).max(160.0);
+
+        let font_size_app = 10.0_f32;
+        let line_height_app = 14.0_f32;
+        let font_size_summary = 13.0_f32;
+        let line_height_summary = 18.0_f32;
+        let font_size_body = 12.0_f32;
+        let line_height_body = 16.0_f32;
+        let font_size_close = 12.0_f32;
+
+        Self {
+            outer_border,
+            inner_border,
+            frame_gap,
+            inner_pad,
+            content_right_pad,
+            content_gap,
+            toast_gap,
+            top_margin,
+            right_margin,
+            close_inset,
+            close_btn_size,
+            dot_size,
+            progress_height,
+            radius_outer,
+            radius_inner,
+            radius_badge,
+            window_width,
+            content_width,
+            max_stack_height,
+            font_size_app,
+            line_height_app,
+            font_size_summary,
+            line_height_summary,
+            font_size_body,
+            line_height_body,
+            font_size_close,
+        }
+    }
+
+    /// Calcula la altura de una tarjeta toast individual sin recortar líneas envueltas.
+    pub fn toast_height(&self, n: &PopupNotification) -> f32 {
+        let chrome_y =
+            2.0 * (self.frame_gap + self.outer_border + self.inner_border + self.inner_pad);
+
+        let summary_chars = (self.content_width / (self.font_size_summary * 0.62))
+            .floor()
+            .max(12.0) as usize;
+        let summary_lines = estimate_word_wrapped_lines(&n.summary, summary_chars) as f32;
+
+        let mut height = chrome_y
+            + self.line_height_app
+            + self.content_gap
+            + summary_lines * self.line_height_summary;
+
+        if !n.body.is_empty() {
+            let body_chars = (self.content_width / (self.font_size_body * 0.60))
+                .floor()
+                .max(14.0) as usize;
+            let body_lines = estimate_word_wrapped_lines(&n.body, body_chars) as f32;
+            height += self.content_gap + body_lines * self.line_height_body;
+        }
+
+        if n.progress >= 0 {
+            height += self.content_gap + self.progress_height;
+        }
+
+        (height + 6.0).ceil()
+    }
+
+    /// Calcula la altura total de la pila de toasts (0 si está vacía).
+    pub fn stack_height(&self, items: &[PopupNotification]) -> f32 {
+        if items.is_empty() {
+            return 0.0;
+        }
+        let sum: f32 = items.iter().map(|n| self.toast_height(n)).sum();
+        let gaps = (items.len().saturating_sub(1) as f32) * self.toast_gap;
+        (sum + gaps).ceil().min(self.max_stack_height)
+    }
+}
+
 /// Algoritmo de Howard Hinnant: días desde la época civil (1970-01-01) a
 /// `(año, mes, día)`.
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -485,6 +682,79 @@ mod tests {
             );
             assert!(m.window_width <= w * 0.88);
             assert!(m.window_height + m.top_margin < h);
+        }
+    }
+
+    #[test]
+    fn popup_notification_json_roundtrip() -> Result<(), &'static str> {
+        let popup = PopupNotification {
+            id: 42,
+            app: "Spotify".to_owned(),
+            summary: "Now playing".to_owned(),
+            body: "Track title".to_owned(),
+            urgency: "critical".to_owned(),
+            progress: 65,
+        };
+        assert!(popup.is_critical());
+        let json = serde_json::to_string(&popup).map_err(|_| "serializar")?;
+        let back: PopupNotification = serde_json::from_str(&json).map_err(|_| "deserializar")?;
+        assert_eq!(back, popup);
+        Ok(())
+    }
+
+    #[test]
+    fn popup_metrics_concentric_and_dynamic_heights() {
+        let simple = PopupNotification {
+            id: 1,
+            app: "App".to_owned(),
+            summary: "Hola".to_owned(),
+            body: String::new(),
+            urgency: "normal".to_owned(),
+            progress: -1,
+        };
+        let with_body = PopupNotification {
+            body: "Una descripcion algo mas larga para envolver en varias lineas".to_owned(),
+            ..simple.clone()
+        };
+        let with_progress = PopupNotification {
+            progress: 50,
+            ..with_body.clone()
+        };
+        let very_long_body = PopupNotification {
+            body: "linea 1\nlinea 2\nlinea 3\nlinea 4\nlinea 5\nlinea 6".to_owned(),
+            ..simple.clone()
+        };
+
+        for (w, h) in [
+            (1024.0_f32, 768.0_f32),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let m = PopupMetrics::from_screen(w, h);
+            assert_eq!(m.window_width, 340.0);
+            assert!(m.window_width <= w * 0.90);
+            assert_eq!(m.font_size_app, 10.0);
+            assert_eq!(m.font_size_summary, 13.0);
+            assert_eq!(m.font_size_body, 12.0);
+            assert_eq!(m.top_margin, 10.0);
+            assert_eq!(m.right_margin, 10.0);
+            assert_eq!(m.toast_gap, 8.0);
+            assert!(
+                (m.radius_inner - (m.radius_outer - m.frame_gap - m.outer_border).max(0.0)).abs()
+                    < 1e-4
+            );
+            assert!(
+                (m.radius_badge - (m.radius_inner - m.close_inset - m.inner_border).max(0.0)).abs()
+                    < 1e-4
+            );
+            assert_eq!(m.stack_height(&[]), 0.0);
+            assert!(m.toast_height(&with_body) > m.toast_height(&simple));
+            assert!(m.toast_height(&with_progress) > m.toast_height(&with_body));
+            assert!(m.toast_height(&very_long_body) > m.toast_height(&with_body) + 32.0);
+            let many = vec![with_progress.clone(); 20];
+            assert!(m.stack_height(&many) <= m.max_stack_height);
         }
     }
 }

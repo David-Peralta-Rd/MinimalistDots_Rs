@@ -31,7 +31,7 @@ use crate::i18n::Texts;
 use crate::language::{self, LanguageView};
 use crate::launcher::{self, LauncherView};
 use crate::menu::{self, MenuView};
-use crate::notify::{self, NotifyHistoryView};
+use crate::notify::{self, NotifyHistoryView, NotifyPopupsView};
 use crate::process::{self, ProcessView};
 use crate::util;
 use crate::volume::{self, AudioChannel, OsdView, VolumePanelView};
@@ -103,6 +103,7 @@ enum DaemonCmd {
     Open(Panel),
     Close(Panel),
     ShowOsd(AudioChannel),
+    SyncPopups,
     Menu {
         req_path: PathBuf,
         reply: async_channel::Sender<String>,
@@ -236,6 +237,14 @@ pub fn trigger_or_spawn(
     Ok(())
 }
 
+/// Envía una orden al demonio solo si ya está activo (no lo arranca).
+pub(crate) fn send_if_running(cmd: &str) {
+    let sock = socket_path();
+    if is_current_daemon(&sock) {
+        let _ = send_command(&sock, cmd);
+    }
+}
+
 /// Garantiza que el demonio residente GPUI actual esté vivo y devuelve la ruta del socket.
 pub fn ensure_daemon_running() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let sock = socket_path();
@@ -285,6 +294,7 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             let cmd = match panel {
                 "osd:sink" => "osd:sink",
                 "osd:mic" => "osd:mic",
+                "popups" => "popups:sync",
                 _ => match Panel::from_name(panel) {
                     Some(Panel::Process) => "process:open",
                     Some(Panel::Notify) => "notify:open",
@@ -396,6 +406,7 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
         Some("osd:mic") => Some(AudioChannel::Source),
         _ => None,
     };
+    let initial_sync_popups = initial_panel == Some("popups");
     let initial_panel_parsed = initial_panel.and_then(Panel::from_name);
     let initial_state = HostState::load();
 
@@ -413,11 +424,14 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             cx.spawn(async move |cx: &mut AsyncApp| {
                 let mut active: Option<ActiveWindow> = None;
                 let mut osd: Option<WindowHandle<OsdView>> = None;
+                let mut popups: Option<WindowHandle<NotifyPopupsView>> = None;
 
                 if let Some(channel) = initial_osd_channel {
                     osd = volume::open_osd_window(cx, &state, channel).await;
+                } else if initial_sync_popups {
+                    sync_popups(cx, &mut state, &active, &mut popups).await;
                 } else if let Some(panel) = initial_panel_parsed {
-                    open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
+                    open_panel(panel, cx, &mut state, &mut active, &mut osd, &mut popups).await;
                 }
 
                 while let Ok(cmd) = rx.recv().await {
@@ -426,12 +440,28 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                             if is_panel_open(cx, &active, panel) {
                                 close_active(cx, &mut active);
                             } else {
-                                open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
+                                open_panel(
+                                    panel,
+                                    cx,
+                                    &mut state,
+                                    &mut active,
+                                    &mut osd,
+                                    &mut popups,
+                                )
+                                .await;
                             }
                         }
                         DaemonCmd::Open(panel) => {
                             if !is_panel_open(cx, &active, panel) {
-                                open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
+                                open_panel(
+                                    panel,
+                                    cx,
+                                    &mut state,
+                                    &mut active,
+                                    &mut osd,
+                                    &mut popups,
+                                )
+                                .await;
                             }
                         }
                         DaemonCmd::Close(panel) => {
@@ -457,6 +487,9 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                                 osd = volume::open_osd_window(cx, &state, channel).await;
                             }
                         }
+                        DaemonCmd::SyncPopups => {
+                            sync_popups(cx, &mut state, &active, &mut popups).await;
+                        }
                         DaemonCmd::Menu { req_path, reply } => {
                             close_active(cx, &mut active);
                             state.refresh_if_changed();
@@ -467,10 +500,12 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                         DaemonCmd::CloseAll => {
                             close_active(cx, &mut active);
                             close_osd(cx, &mut osd);
+                            close_popups(cx, &mut popups);
                         }
                         DaemonCmd::Quit => {
                             close_active(cx, &mut active);
                             close_osd(cx, &mut osd);
+                            close_popups(cx, &mut popups);
                             cx.update(|cx| cx.quit());
                             break;
                         }
@@ -499,6 +534,7 @@ fn parse_daemon_cmd(cmd: &str) -> Option<DaemonCmd> {
         "aicode:close:antigravity" => return Some(DaemonCmd::Close(Panel::AiCode("antigravity"))),
         "osd:sink" => return Some(DaemonCmd::ShowOsd(AudioChannel::Sink)),
         "osd:mic" => return Some(DaemonCmd::ShowOsd(AudioChannel::Source)),
+        "popups:sync" => return Some(DaemonCmd::SyncPopups),
         _ => {}
     }
     let (panel_str, action) = cmd.split_once(':')?;
@@ -517,10 +553,14 @@ async fn open_panel(
     state: &mut HostState,
     active: &mut Option<ActiveWindow>,
     osd: &mut Option<WindowHandle<OsdView>>,
+    popups: &mut Option<WindowHandle<NotifyPopupsView>>,
 ) {
     close_active(cx, active);
     if panel == Panel::Volume {
         close_osd(cx, osd);
+    }
+    if panel == Panel::Notify {
+        close_popups(cx, popups);
     }
     state.refresh_if_changed();
     *active = match panel {
@@ -559,6 +599,36 @@ async fn open_panel(
 fn close_osd(cx: &mut AsyncApp, osd: &mut Option<WindowHandle<OsdView>>) {
     if let Some(h) = osd.take() {
         let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+fn close_popups(cx: &mut AsyncApp, popups: &mut Option<WindowHandle<NotifyPopupsView>>) {
+    if let Some(h) = popups.take() {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+async fn sync_popups(
+    cx: &mut AsyncApp,
+    state: &mut HostState,
+    active: &Option<ActiveWindow>,
+    popups: &mut Option<WindowHandle<NotifyPopupsView>>,
+) {
+    let items = crate::notifd::read_active_popups();
+    if items.is_empty() || is_panel_open(cx, active, Panel::Notify) {
+        close_popups(cx, popups);
+        return;
+    }
+    state.refresh_if_changed();
+    let theme = state.theme;
+    if let Some(h) = popups.as_ref()
+        && is_handle_open(cx, *h)
+    {
+        let _ = h.update(cx, |view, window, cx| {
+            view.sync_items(items, theme, window, cx);
+        });
+    } else {
+        *popups = notify::open_popups_window(cx, state, items).await;
     }
 }
 
@@ -917,6 +987,10 @@ mod tests {
         assert!(matches!(
             parse_daemon_cmd("osd:mic"),
             Some(DaemonCmd::ShowOsd(AudioChannel::Source))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("popups:sync"),
+            Some(DaemonCmd::SyncPopups)
         ));
         assert!(matches!(
             parse_daemon_cmd("toggle"),
