@@ -9,6 +9,7 @@ mod color;
 mod desktop;
 mod digest;
 mod dmenu;
+mod emoji;
 mod fuzzy;
 mod keybinds;
 mod language;
@@ -37,11 +38,15 @@ pub use color::{Color, ColorError};
 pub use desktop::{DesktopEntry, IconIndex, data_dirs, discover_desktop_entries, exec_args};
 pub use digest::{TreeDigestError, compute_tree_digest};
 pub use dmenu::parse_dmenu_line;
+pub use emoji::{EmojiItem, EmojiMetrics, filter_emojis};
 pub use fuzzy::{fuzzy, score};
-pub use keybinds::{Keybind, parse_keybinds, to_menu_entries};
+pub use keybinds::{
+    BindsMetrics, Keybind, filter_keybinds, format_combo, keybind_categories, parse_keybinds,
+    to_menu_entries,
+};
 pub use language::{
-    Catalog, CatalogError, CatalogReport, Translator, available_languages, base_of, fill,
-    load_chain, read_settings_language, validate_language_catalogs,
+    Catalog, CatalogError, CatalogReport, LanguageMetrics, Translator, available_languages,
+    base_of, fill, load_chain, read_settings_language, validate_language_catalogs,
 };
 pub use launcher::{
     LauncherItem, LauncherMetrics, build_launcher_items, rank_launcher_items, visible_icon_range,
@@ -58,10 +63,15 @@ pub use process::{
     TaskSort, VisualWindow, build_task_list, clean_cmdline, filter_and_sort_tasks, format_cpu,
     format_memory, parse_hypr_clients, parse_proc_stat, parse_ps, visible_row_range,
 };
-pub use updates::{Update, load_updates};
+pub use updates::{Update, WelcomeMetrics, load_updates};
 pub use viewport::ListViewport;
-pub use volume::VolumeState;
-pub use wallpaper::{Wallpaper, discover_wallpapers};
+pub use volume::{
+    AudioDevice, OsdMetrics, VolumeState, parse_wpctl_devices, slider_percent_from_x,
+};
+pub use wallpaper::{
+    INTERVAL_PRESETS, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, Wallpaper, WallpaperConfig,
+    WallpaperMetrics, discover_wallpapers, filter_wallpapers, pick_random_wallpaper,
+};
 
 #[cfg(test)]
 mod test_util {
