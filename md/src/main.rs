@@ -3,6 +3,7 @@
 use clap::{Parser, Subcommand};
 
 mod ai;
+mod ai_code_view;
 mod ai_view;
 mod binds;
 mod clip;
@@ -68,13 +69,17 @@ enum Command {
 
     /// Selector de fondos de pantalla (hyprpaper).
     Wallpaper {
-        /// Imprime la lista en JSON (para QuickShell).
+        /// Imprime la lista en JSON (compatibilidad).
         #[arg(long)]
         json: bool,
 
         /// Aplica el fondo indicado (ruta) y sale.
         #[arg(long, value_name = "PATH")]
         apply: Option<String>,
+
+        /// Aplica un fondo aleatorio de la carpeta configurada y sale.
+        #[arg(long)]
+        random: bool,
     },
 
     /// Notificaciones: servidor residente, historial y control.
@@ -99,10 +104,10 @@ enum Command {
         audio: bool,
     },
 
-    /// Cambia el volumen con `wpctl` y muestra un OSD transitorio.
+    /// Cambia el volumen/micrófono con `wpctl`, muestra el OSD o abre el mezclador.
     Volume {
-        /// `up` sube, `down` baja, `mute` alterna el silencio.
-        action: volume::Action,
+        /// Acción (`up`, `down`, `mute`, `mic-up`, `mic-down`, `mic-mute`, `panel`).
+        action: Option<volume::Action>,
     },
 
     /// Temporizador Pomodoro (concentración/descanso).
@@ -169,11 +174,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Emoji => emoji::run()?,
         Command::Binds => binds::run()?,
         Command::Process => process::run()?,
-        Command::Wallpaper { json, apply } => {
+        Command::Wallpaper {
+            json,
+            apply,
+            random,
+        } => {
             if json {
                 wallpaper::list_json()?;
             } else if let Some(path) = apply {
                 wallpaper::apply_path(std::path::Path::new(&path))?;
+            } else if random {
+                wallpaper::apply_random()?;
             } else {
                 wallpaper::run()?;
             }
@@ -181,7 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Notify { command } => notify::run(command)?,
         Command::Shot { mode } => shot::run(mode)?,
         Command::Record { mode, audio } => record::run(mode, audio)?,
-        Command::Volume { action } => volume::run(action)?,
+        Command::Volume { action } => volume::run(action.unwrap_or(volume::Action::Panel))?,
         Command::Pomodoro { command } => {
             pomodoro::run(command.unwrap_or(pomodoro::PomodoroCommand::Toggle))?;
         }

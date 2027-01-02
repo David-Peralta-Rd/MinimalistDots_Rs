@@ -16,19 +16,27 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{App, AsyncApp, DisplayId, QuitMode, WindowHandle};
 use md_core::{IconIndex, LauncherItem, build_launcher_items, discover_desktop_entries};
 
+use crate::ai_code_view::{self, AiCodeView};
 use crate::ai_view::{self, AiView};
+use crate::binds::{self, BindsView};
 use crate::clip::{self, ClipView};
+use crate::emoji::{self, EmojiView};
 use crate::gpui_theme::GpuiTheme;
 use crate::i18n::Texts;
+use crate::language::{self, LanguageView};
 use crate::launcher::{self, LauncherView};
+use crate::menu::{self, MenuView};
 use crate::notify::{self, NotifyHistoryView};
 use crate::process::{self, ProcessView};
 use crate::util;
+use crate::volume::{self, AudioChannel, OsdView, VolumePanelView};
+use crate::wallpaper::{self, WallpaperView};
+use crate::welcome::{self, WelcomeView};
 
 /// Paneles nativos gestionados por el servicio unificado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +46,14 @@ enum Panel {
     Notify,
     Clip,
     Ai,
+    Wallpaper,
+    Binds,
+    Language,
+    AiCode(&'static str),
+    Menu,
+    Welcome,
+    Emoji,
+    Volume,
 }
 
 impl Panel {
@@ -48,17 +64,49 @@ impl Panel {
             "notify" => Some(Self::Notify),
             "clip" => Some(Self::Clip),
             "ai" => Some(Self::Ai),
+            "wallpaper" => Some(Self::Wallpaper),
+            "binds" => Some(Self::Binds),
+            "language" => Some(Self::Language),
+            "aicode" | "aicode:antigravity" => Some(Self::AiCode("antigravity")),
+            "aicode:ide" => Some(Self::AiCode("ide")),
+            "welcome" => Some(Self::Welcome),
+            "emoji" => Some(Self::Emoji),
+            "volume" => Some(Self::Volume),
             _ => None,
         }
+    }
+
+    fn same_kind(self, other: Self) -> bool {
+        matches!(
+            (self, other),
+            (Self::Launcher, Self::Launcher)
+                | (Self::Process, Self::Process)
+                | (Self::Notify, Self::Notify)
+                | (Self::Clip, Self::Clip)
+                | (Self::Ai, Self::Ai)
+                | (Self::Wallpaper, Self::Wallpaper)
+                | (Self::Binds, Self::Binds)
+                | (Self::Language, Self::Language)
+                | (Self::AiCode(_), Self::AiCode(_))
+                | (Self::Menu, Self::Menu)
+                | (Self::Welcome, Self::Welcome)
+                | (Self::Emoji, Self::Emoji)
+                | (Self::Volume, Self::Volume)
+        )
     }
 }
 
 /// Órdenes soportadas por el socket `$XDG_RUNTIME_DIR/md-ui.sock`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum DaemonCmd {
     Toggle(Panel),
     Open(Panel),
     Close(Panel),
+    ShowOsd(AudioChannel),
+    Menu {
+        req_path: PathBuf,
+        reply: async_channel::Sender<String>,
+    },
     CloseAll,
     Quit,
 }
@@ -70,6 +118,14 @@ enum ActiveWindow {
     Notify(WindowHandle<NotifyHistoryView>),
     Clip(WindowHandle<ClipView>),
     Ai(WindowHandle<AiView>),
+    Wallpaper(WindowHandle<WallpaperView>),
+    Binds(WindowHandle<BindsView>),
+    Language(WindowHandle<LanguageView>),
+    AiCode(WindowHandle<AiCodeView>),
+    Menu(WindowHandle<MenuView>),
+    Welcome(WindowHandle<WelcomeView>),
+    Emoji(WindowHandle<EmojiView>),
+    Volume(WindowHandle<VolumePanelView>),
 }
 
 impl ActiveWindow {
@@ -80,6 +136,14 @@ impl ActiveWindow {
             Self::Notify(_) => Panel::Notify,
             Self::Clip(_) => Panel::Clip,
             Self::Ai(_) => Panel::Ai,
+            Self::Wallpaper(_) => Panel::Wallpaper,
+            Self::Binds(_) => Panel::Binds,
+            Self::Language(_) => Panel::Language,
+            Self::AiCode(_) => Panel::AiCode("antigravity"),
+            Self::Menu(_) => Panel::Menu,
+            Self::Welcome(_) => Panel::Welcome,
+            Self::Emoji(_) => Panel::Emoji,
+            Self::Volume(_) => Panel::Volume,
         }
     }
 }
@@ -172,17 +236,70 @@ pub fn trigger_or_spawn(
     Ok(())
 }
 
+/// Garantiza que el demonio residente GPUI actual esté vivo y devuelve la ruta del socket.
+pub fn ensure_daemon_running() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let sock = socket_path();
+    if is_current_daemon(&sock) {
+        return Ok(sock);
+    }
+    if send_command(&sock, "ping").is_ok() {
+        stop_stale_daemon(&sock);
+    }
+
+    let exe = std::env::current_exe()?;
+    Command::new(exe)
+        .args(["launcher", "--daemon"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+
+    for _ in 0..80 {
+        if is_current_daemon(&sock) {
+            return Ok(sock);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    Err(std::io::Error::other("no se pudo conectar al demonio GPUI").into())
+}
+
+/// Envía una petición síncrona de menú genérico (`md menu`) al demonio residente.
+pub fn request_menu(req_path: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let sock = ensure_daemon_running()?;
+    let mut stream = UnixStream::connect(&sock)?;
+    stream.set_write_timeout(Some(Duration::from_millis(500)))?;
+    stream.write_all(format!("menu:{}\n", req_path.display()).as_bytes())?;
+    stream.flush()?;
+
+    let mut reply = String::new();
+    let mut reader = BufReader::new(&stream);
+    reader.read_line(&mut reply)?;
+    Ok(reply.trim().to_owned())
+}
+
 /// Ejecuta el bucle residente único de GPUI.
 pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let sock = socket_path();
     if is_current_daemon(&sock) {
         if let Some(panel) = initial_panel {
-            let cmd = match Panel::from_name(panel) {
-                Some(Panel::Process) => "process:open",
-                Some(Panel::Notify) => "notify:open",
-                Some(Panel::Clip) => "clip:open",
-                Some(Panel::Ai) => "ai:open",
-                _ => "launcher:open",
+            let cmd = match panel {
+                "osd:sink" => "osd:sink",
+                "osd:mic" => "osd:mic",
+                _ => match Panel::from_name(panel) {
+                    Some(Panel::Process) => "process:open",
+                    Some(Panel::Notify) => "notify:open",
+                    Some(Panel::Clip) => "clip:open",
+                    Some(Panel::Ai) => "ai:open",
+                    Some(Panel::Wallpaper) => "wallpaper:open",
+                    Some(Panel::Binds) => "binds:open",
+                    Some(Panel::Language) => "language:open",
+                    Some(Panel::AiCode("ide")) => "aicode:open:ide",
+                    Some(Panel::AiCode(_)) => "aicode:open:antigravity",
+                    Some(Panel::Welcome) => "welcome:open",
+                    Some(Panel::Emoji) => "emoji:open",
+                    Some(Panel::Volume) => "volume:open",
+                    _ => "launcher:open",
+                },
             };
             let _ = send_command(&sock, cmd);
         }
@@ -238,6 +355,29 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                 let _ = stream.flush();
                 break;
             }
+            if let Some(path_str) = cmd.strip_prefix("menu:") {
+                let (reply_tx, reply_rx) = async_channel::bounded::<String>(1);
+                let req_path = PathBuf::from(path_str.trim());
+                if tx
+                    .try_send(DaemonCmd::Menu {
+                        req_path,
+                        reply: reply_tx,
+                    })
+                    .is_ok()
+                {
+                    std::thread::spawn(move || {
+                        let reply = reply_rx
+                            .recv_blocking()
+                            .unwrap_or_else(|_| r#"{"type":"cancelled"}"#.to_owned());
+                        let _ = stream.write_all(format!("{reply}\n").as_bytes());
+                        let _ = stream.flush();
+                    });
+                } else {
+                    let _ = stream.write_all(b"{\"type\":\"cancelled\"}\n");
+                    let _ = stream.flush();
+                }
+                continue;
+            }
             let parsed = parse_daemon_cmd(cmd);
             let response = if let Some(daemon_cmd) = parsed {
                 let _ = tx.try_send(daemon_cmd);
@@ -251,6 +391,11 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
         remove_socket_if_owned(&sock_for_thread, sock_id);
     });
 
+    let initial_osd_channel = match initial_panel {
+        Some("osd:sink") => Some(AudioChannel::Sink),
+        Some("osd:mic") => Some(AudioChannel::Source),
+        _ => None,
+    };
     let initial_panel_parsed = initial_panel.and_then(Panel::from_name);
     let initial_state = HostState::load();
 
@@ -261,10 +406,18 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             let rx = rx.clone();
 
             cx.spawn(async move |cx: &mut AsyncApp| {
-                let mut active: Option<ActiveWindow> = None;
+                spawn_wallpaper_scheduler(cx);
+            })
+            .detach();
 
-                if let Some(panel) = initial_panel_parsed {
-                    open_panel(panel, cx, &mut state, &mut active).await;
+            cx.spawn(async move |cx: &mut AsyncApp| {
+                let mut active: Option<ActiveWindow> = None;
+                let mut osd: Option<WindowHandle<OsdView>> = None;
+
+                if let Some(channel) = initial_osd_channel {
+                    osd = volume::open_osd_window(cx, &state, channel).await;
+                } else if let Some(panel) = initial_panel_parsed {
+                    open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
                 }
 
                 while let Ok(cmd) = rx.recv().await {
@@ -273,12 +426,12 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                             if is_panel_open(cx, &active, panel) {
                                 close_active(cx, &mut active);
                             } else {
-                                open_panel(panel, cx, &mut state, &mut active).await;
+                                open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
                             }
                         }
                         DaemonCmd::Open(panel) => {
                             if !is_panel_open(cx, &active, panel) {
-                                open_panel(panel, cx, &mut state, &mut active).await;
+                                open_panel(panel, cx, &mut state, &mut active, &mut osd).await;
                             }
                         }
                         DaemonCmd::Close(panel) => {
@@ -286,11 +439,38 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                                 close_active(cx, &mut active);
                             }
                         }
+                        DaemonCmd::ShowOsd(channel) => {
+                            if let Some(ActiveWindow::Volume(h)) = active.as_ref()
+                                && is_handle_open(cx, *h)
+                            {
+                                let _ = h.update(cx, |view, _win, cx| {
+                                    view.refresh_from_system(cx);
+                                });
+                            } else if let Some(h) = osd.as_ref()
+                                && is_handle_open(cx, *h)
+                            {
+                                let _ = h.update(cx, |view, _win, cx| {
+                                    view.refresh_from_system(channel, cx);
+                                });
+                            } else {
+                                state.refresh_if_changed();
+                                osd = volume::open_osd_window(cx, &state, channel).await;
+                            }
+                        }
+                        DaemonCmd::Menu { req_path, reply } => {
+                            close_active(cx, &mut active);
+                            state.refresh_if_changed();
+                            active = menu::open_window(cx, &state, req_path, reply)
+                                .await
+                                .map(ActiveWindow::Menu);
+                        }
                         DaemonCmd::CloseAll => {
                             close_active(cx, &mut active);
+                            close_osd(cx, &mut osd);
                         }
                         DaemonCmd::Quit => {
                             close_active(cx, &mut active);
+                            close_osd(cx, &mut osd);
                             cx.update(|cx| cx.quit());
                             break;
                         }
@@ -309,6 +489,16 @@ fn parse_daemon_cmd(cmd: &str) -> Option<DaemonCmd> {
         "toggle" => return Some(DaemonCmd::Toggle(Panel::Launcher)),
         "open" => return Some(DaemonCmd::Open(Panel::Launcher)),
         "close" => return Some(DaemonCmd::CloseAll),
+        "aicode:toggle:ide" => return Some(DaemonCmd::Toggle(Panel::AiCode("ide"))),
+        "aicode:open:ide" => return Some(DaemonCmd::Open(Panel::AiCode("ide"))),
+        "aicode:close:ide" => return Some(DaemonCmd::Close(Panel::AiCode("ide"))),
+        "aicode:toggle:antigravity" => {
+            return Some(DaemonCmd::Toggle(Panel::AiCode("antigravity")));
+        }
+        "aicode:open:antigravity" => return Some(DaemonCmd::Open(Panel::AiCode("antigravity"))),
+        "aicode:close:antigravity" => return Some(DaemonCmd::Close(Panel::AiCode("antigravity"))),
+        "osd:sink" => return Some(DaemonCmd::ShowOsd(AudioChannel::Sink)),
+        "osd:mic" => return Some(DaemonCmd::ShowOsd(AudioChannel::Source)),
         _ => {}
     }
     let (panel_str, action) = cmd.split_once(':')?;
@@ -326,8 +516,12 @@ async fn open_panel(
     cx: &mut AsyncApp,
     state: &mut HostState,
     active: &mut Option<ActiveWindow>,
+    osd: &mut Option<WindowHandle<OsdView>>,
 ) {
     close_active(cx, active);
+    if panel == Panel::Volume {
+        close_osd(cx, osd);
+    }
     state.refresh_if_changed();
     *active = match panel {
         Panel::Launcher => launcher::open_window(cx, state)
@@ -341,7 +535,31 @@ async fn open_panel(
             .map(ActiveWindow::Notify),
         Panel::Clip => clip::open_window(cx, state).await.map(ActiveWindow::Clip),
         Panel::Ai => ai_view::open_window(cx, state).await.map(ActiveWindow::Ai),
+        Panel::Wallpaper => wallpaper::open_window(cx, state)
+            .await
+            .map(ActiveWindow::Wallpaper),
+        Panel::Binds => binds::open_window(cx, state).await.map(ActiveWindow::Binds),
+        Panel::Language => language::open_window(cx, state)
+            .await
+            .map(ActiveWindow::Language),
+        Panel::AiCode(tool) => ai_code_view::open_window(cx, state, tool)
+            .await
+            .map(ActiveWindow::AiCode),
+        Panel::Menu => None,
+        Panel::Welcome => welcome::open_window(cx, state)
+            .await
+            .map(ActiveWindow::Welcome),
+        Panel::Emoji => emoji::open_window(cx, state).await.map(ActiveWindow::Emoji),
+        Panel::Volume => volume::open_panel_window(cx, state)
+            .await
+            .map(ActiveWindow::Volume),
     };
+}
+
+fn close_osd(cx: &mut AsyncApp, osd: &mut Option<WindowHandle<OsdView>>) {
+    if let Some(h) = osd.take() {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
 }
 
 fn is_handle_open<V: 'static>(cx: &mut AsyncApp, handle: WindowHandle<V>) -> bool {
@@ -353,7 +571,7 @@ fn is_panel_open(cx: &mut AsyncApp, active: &Option<ActiveWindow>, panel: Panel)
     let Some(current) = active.as_ref() else {
         return false;
     };
-    if current.panel() != panel {
+    if !current.panel().same_kind(panel) {
         return false;
     }
     match current {
@@ -362,6 +580,14 @@ fn is_panel_open(cx: &mut AsyncApp, active: &Option<ActiveWindow>, panel: Panel)
         ActiveWindow::Notify(h) => is_handle_open(cx, *h),
         ActiveWindow::Clip(h) => is_handle_open(cx, *h),
         ActiveWindow::Ai(h) => is_handle_open(cx, *h),
+        ActiveWindow::Wallpaper(h) => is_handle_open(cx, *h),
+        ActiveWindow::Binds(h) => is_handle_open(cx, *h),
+        ActiveWindow::Language(h) => is_handle_open(cx, *h),
+        ActiveWindow::AiCode(h) => is_handle_open(cx, *h),
+        ActiveWindow::Menu(h) => is_handle_open(cx, *h),
+        ActiveWindow::Welcome(h) => is_handle_open(cx, *h),
+        ActiveWindow::Emoji(h) => is_handle_open(cx, *h),
+        ActiveWindow::Volume(h) => is_handle_open(cx, *h),
     }
 }
 
@@ -385,7 +611,70 @@ fn close_active(cx: &mut AsyncApp, active: &mut Option<ActiveWindow>) {
         ActiveWindow::Ai(h) => {
             let _ = h.update(cx, |_, window, _| window.remove_window());
         }
+        ActiveWindow::Wallpaper(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Binds(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Language(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::AiCode(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Menu(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Welcome(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Emoji(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
+        ActiveWindow::Volume(h) => {
+            let _ = h.update(cx, |_, window, _| window.remove_window());
+        }
     }
+}
+
+/// Temporizador residente que aplica fondos aleatorios según `wallpaper.toml`.
+fn spawn_wallpaper_scheduler(cx: &mut AsyncApp) {
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        let mut cfg = wallpaper::load_config();
+        let mut last_mtime = wallpaper::config_mtime();
+        let mut last_tick = Instant::now();
+
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_secs(10))
+                .await;
+
+            let mtime = wallpaper::config_mtime();
+            if mtime != last_mtime {
+                let next = wallpaper::load_config();
+                if next.random_enabled != cfg.random_enabled
+                    || next.interval_minutes != cfg.interval_minutes
+                    || next.folder != cfg.folder
+                {
+                    last_tick = Instant::now();
+                }
+                cfg = next;
+                last_mtime = mtime;
+            }
+
+            if cfg.random_enabled
+                && last_tick.elapsed() >= Duration::from_secs(u64::from(cfg.interval_minutes) * 60)
+            {
+                let _ = cx
+                    .background_executor()
+                    .spawn(async { wallpaper::apply_random_from_config() })
+                    .await;
+                last_tick = Instant::now();
+            }
+        }
+    })
+    .detach();
 }
 
 /// Realiza una consulta directa al socket IPC de Hyprland sin crear subprocesos.
@@ -581,22 +870,58 @@ mod tests {
 
     #[test]
     fn parse_daemon_cmd_handles_all_panels() {
-        assert_eq!(
+        assert!(matches!(
             parse_daemon_cmd("notify:toggle"),
             Some(DaemonCmd::Toggle(Panel::Notify))
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             parse_daemon_cmd("ai:open"),
             Some(DaemonCmd::Open(Panel::Ai))
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             parse_daemon_cmd("process:close"),
             Some(DaemonCmd::Close(Panel::Process))
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("wallpaper:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Wallpaper))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("binds:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Binds))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("language:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Language))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("aicode:toggle:ide"),
+            Some(DaemonCmd::Toggle(Panel::AiCode("ide")))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("welcome:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Welcome))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("emoji:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Emoji))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("volume:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Volume))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("osd:sink"),
+            Some(DaemonCmd::ShowOsd(AudioChannel::Sink))
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("osd:mic"),
+            Some(DaemonCmd::ShowOsd(AudioChannel::Source))
+        ));
+        assert!(matches!(
             parse_daemon_cmd("toggle"),
             Some(DaemonCmd::Toggle(Panel::Launcher))
-        );
-        assert_eq!(parse_daemon_cmd("unknown:toggle"), None);
+        ));
+        assert!(parse_daemon_cmd("unknown:toggle").is_none());
     }
 }
