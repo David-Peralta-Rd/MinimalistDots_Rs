@@ -18,3 +18,6 @@ hl.env("QT_STYLE_OVERRIDE", "kvantum")
 hl.env("QT_QUICK_CONTROLS_STYLE", "org.kde.desktop")
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("XDG_MENU_PREFIX", "arch-")
+
+-- ==== GTK ====
+hl.env("GTK_THEME", "Adwaita:dark")
