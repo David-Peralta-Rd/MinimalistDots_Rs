@@ -19,6 +19,7 @@ mod palette;
 mod pomodoro;
 mod process;
 mod updates;
+mod viewport;
 mod volume;
 mod wallpaper;
 
@@ -26,7 +27,7 @@ pub use ai::{
     AiCatalogItem, AiCategoryFilter, AiPanelMetrics, CAT_CODE, CAT_FIM, CAT_GEN, CAT_LIGHT,
     CAT_LOCAL, CAT_THINK, CATEGORIES, GIB, ModelsEnv, Preset, agent_tag, classify_agent_capability,
     dl_file, dl_repo, expand_env_vars, filter_ai_catalog, friendly_name, gib, parse_models_env,
-    parse_preset, preset_bytes, presets, ram_warn,
+    parse_preset, preset_bytes, preset_note_key, presets, ram_warn,
 };
 pub use clip::{
     ClipEntry, ClipFilter, ClipItem, ClipKind, classify_clip_entry, filter_clip_items,
@@ -58,6 +59,7 @@ pub use process::{
     format_memory, parse_hypr_clients, parse_proc_stat, parse_ps, visible_row_range,
 };
 pub use updates::{Update, load_updates};
+pub use viewport::ListViewport;
 pub use volume::VolumeState;
 pub use wallpaper::{Wallpaper, discover_wallpapers};
 
