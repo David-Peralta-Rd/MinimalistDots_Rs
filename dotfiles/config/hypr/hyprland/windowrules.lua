@@ -36,7 +36,7 @@ Rules.forClass("programing-terminal"):custom({
 -- Reglas para ventana flotante de Antigravity
 Rules.forClass("^([Aa]ntigravity(-app)?)$"):custom({
     name  = "move-antigravity",
-    size  = "monitor_w/3.45 monitor_h/2.92",
+    size  = "monitor_w/4.55 monitor_h/2.92",
     move  = "monitor_w*0.002 monitor_h/1.610",
     float = true,
 })
