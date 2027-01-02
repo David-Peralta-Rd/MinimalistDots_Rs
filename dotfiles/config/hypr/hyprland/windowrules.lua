@@ -1,6 +1,6 @@
 local Rules = require("hyprland.lib.rules")
 
--- La UI ahora es QuickShell (layer-shell); no se necesitan windowrules para `md.*`.
+-- La UI nativa es GPUI (Wayland layer-shell); no se necesitan windowrules para `md.*`.
 
 Rules.forClass(".*"):noBlur()
 -- Blur selectivo solo para capas específicas (las ventanas mantienen noBlur arriba).
@@ -41,4 +41,4 @@ Rules.forClass("^([Aa]ntigravity(-app)?)$"):custom({
     float = true,
 })
 
--- (Las ventanas md.* eran de Slint y ya no existen: la UI es QuickShell/layer-shell.)
+-- (Las ventanas `md.*` usan Wayland layer-shell en GPUI y no requieren reglas de ventana.)
