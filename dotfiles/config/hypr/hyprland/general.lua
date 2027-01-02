@@ -4,7 +4,7 @@ local colors = require("hyprland.colors")
 hl.config({
     general = {
         gaps_in     = 2,
-        gaps_out    = 6,
+        gaps_out    = 1,
         border_size = 1,
         col = {
             active_border   = colors.border_active.hypr,
@@ -23,7 +23,12 @@ hl.config({
             enabled = false,       -- fuera: menos carga visual y de GPU
         },
         blur = {
-            enabled = false,       -- fuera: prioriza velocidad
+            enabled           = true,  -- habilitado para reglas puntuales (ventanas bloqueadas con noBlur)
+            size              = 4,     -- sutil
+            passes            = 2,
+            new_optimizations = true,
+            ignore_opacity    = true,
+            vibrancy          = 0.12,
         },
     },
     dwindle = {
