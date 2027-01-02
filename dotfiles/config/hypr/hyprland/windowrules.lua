@@ -37,7 +37,7 @@ Rules.forClass("programing-terminal"):custom({
 Rules.forClass("^([Aa]ntigravity(-app)?)$"):custom({
     name  = "move-antigravity",
     size  = "monitor_w/4.55 monitor_h/2.92",
-    move  = "monitor_w*0.002 monitor_h/1.610",
+    move  = "monitor_w*0.305 monitor_h/1.610",
     float = true,
 })
 
