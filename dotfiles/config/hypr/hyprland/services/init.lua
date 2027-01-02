@@ -20,6 +20,7 @@ require("hypridle")
 require("wallpaper")
 require("desktop_clock")
 require("ironbar")
+require("launcher")
 require("welcome")
 
 
