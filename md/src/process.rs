@@ -20,9 +20,9 @@ use gpui::{
     point, px, size,
 };
 use md_core::{
-    IconIndex, ProcessMetrics, RawProcSample, TaskFilter, TaskItem, TaskKind, TaskSort,
-    build_task_list, clean_cmdline, filter_and_sort_tasks, format_cpu, format_memory,
-    parse_hypr_clients, parse_proc_stat, visible_row_range,
+    IconIndex, ListViewport, ProcessMetrics, RawProcSample, TaskFilter, TaskItem, TaskKind,
+    TaskSort, build_task_list, clean_cmdline, filter_and_sort_tasks, format_cpu, format_memory,
+    parse_hypr_clients, parse_proc_stat,
 };
 
 use crate::gpui_theme::GpuiTheme;
@@ -207,7 +207,7 @@ pub(crate) struct ProcessView {
     filter: TaskFilter,
     sort: TaskSort,
     query: String,
-    selected: usize,
+    viewport: ListViewport,
     status_msg: Option<(String, bool, Instant)>,
     theme: GpuiTheme,
     metrics: ProcessMetrics,
@@ -261,7 +261,7 @@ impl ProcessView {
             filter,
             sort,
             query: String::new(),
-            selected: 0,
+            viewport: ListViewport::new(),
             status_msg: None,
             theme,
             metrics,
@@ -273,7 +273,7 @@ impl ProcessView {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let prev_pid = self
             .filtered
-            .get(self.selected)
+            .get(self.viewport.selected())
             .and_then(|&idx| self.tasks.get(idx))
             .map(|t| t.pid);
 
@@ -286,12 +286,14 @@ impl ProcessView {
                 .iter()
                 .position(|&idx| self.tasks.get(idx).is_some_and(|t| t.pid == pid))
             {
-                self.selected = pos;
+                self.viewport
+                    .select(pos, self.filtered.len(), self.metrics.visible_rows);
             } else {
-                self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+                self.viewport
+                    .clamp(self.filtered.len(), self.metrics.visible_rows);
             }
         } else {
-            self.selected = 0;
+            self.viewport.reset();
         }
 
         if let Some((_, _, at)) = &self.status_msg
@@ -304,7 +306,7 @@ impl ProcessView {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.filtered = filter_and_sort_tasks(&self.tasks, self.filter, self.sort, &self.query);
-        self.selected = 0;
+        self.viewport.reset();
         cx.notify();
     }
 
@@ -321,13 +323,10 @@ impl ProcessView {
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.filtered.is_empty() {
-            return;
-        }
-        let max_idx = (self.filtered.len() - 1) as isize;
-        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
-        if next != self.selected {
-            self.selected = next;
+        if self
+            .viewport
+            .move_selection(delta, self.filtered.len(), self.metrics.visible_rows)
+        {
             cx.notify();
         }
     }
@@ -368,7 +367,7 @@ impl ProcessView {
     }
 
     fn kill_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(&task_idx) = self.filtered.get(self.selected) else {
+        let Some(&task_idx) = self.filtered.get(self.viewport.selected()) else {
             return;
         };
         let Some(task) = self.tasks.get(task_idx) else {
@@ -400,16 +399,20 @@ impl ProcessView {
             return;
         }
         if key.eq_ignore_ascii_case("home") {
-            if self.selected != 0 {
-                self.selected = 0;
+            if self
+                .viewport
+                .select(0, self.filtered.len(), self.metrics.visible_rows)
+            {
                 cx.notify();
             }
             return;
         }
         if key.eq_ignore_ascii_case("end") {
             let last = self.filtered.len().saturating_sub(1);
-            if self.selected != last {
-                self.selected = last;
+            if self
+                .viewport
+                .select(last, self.filtered.len(), self.metrics.visible_rows)
+            {
                 cx.notify();
             }
             return;
@@ -482,14 +485,20 @@ impl ProcessView {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Lines(p) => -p.y,
-            ScrollDelta::Pixels(p) => -f32::from(p.y),
+        let changed = match event.delta {
+            ScrollDelta::Lines(p) => {
+                self.viewport
+                    .scroll_lines(-p.y, self.filtered.len(), self.metrics.visible_rows)
+            }
+            ScrollDelta::Pixels(p) => self.viewport.scroll_pixels(
+                -f32::from(p.y),
+                self.metrics.row_height.max(36.0),
+                self.filtered.len(),
+                self.metrics.visible_rows,
+            ),
         };
-        if delta > 0.0 {
-            self.move_selection(1, cx);
-        } else if delta < 0.0 {
-            self.move_selection(-1, cx);
+        if changed {
+            cx.notify();
         }
     }
 }
@@ -687,7 +696,8 @@ impl Render for ProcessView {
             .child(sort_btn);
 
         let total_filtered = self.filtered.len();
-        let range = visible_row_range(total_filtered, self.selected, m.visible_rows);
+        let range = self.viewport.visible_range(total_filtered, m.visible_rows);
+        let selected = self.viewport.selected();
         let list_h = (m.visible_rows as f32) * m.row_height
             + (m.visible_rows.saturating_sub(1) as f32) * m.row_gap;
 
@@ -719,7 +729,7 @@ impl Render for ProcessView {
                 let Some(task) = self.tasks.get(task_idx) else {
                     continue;
                 };
-                let is_selected = pos == self.selected;
+                let is_selected = pos == selected;
                 let kill_pid_val = task.pid;
                 let kill_name = task.name.clone();
 
@@ -869,8 +879,7 @@ impl Render for ProcessView {
                         })
                     })
                     .on_hover(cx.listener(move |view, hovered: &bool, _win, cx| {
-                        if *hovered && view.selected != pos {
-                            view.selected = pos;
+                        if *hovered && view.viewport.hover(pos, view.filtered.len()) {
                             cx.notify();
                         }
                     }))

@@ -365,6 +365,41 @@ pub fn preset_bytes(reference: &str) -> u64 {
     0
 }
 
+/// Clave de traducción (`escritorio.ai_nota_*`) para la descripción de un modelo del catálogo.
+pub fn preset_note_key(file: &str) -> Option<&'static str> {
+    match file {
+        "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen25_coder_7b"),
+        "deepseek-coder-6.7b-instruct.Q4_K_M.gguf" => Some("escritorio.ai_nota_deepseek_coder_67b"),
+        "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen25_coder_3b"),
+        "Qwen2.5-Coder-14B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen25_coder_14b"),
+        "DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf" => {
+            Some("escritorio.ai_nota_deepseek_coder_v2_lite")
+        }
+        "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen3_coder_30b"),
+        "Qwen3-8B-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen3_8b"),
+        "DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf" => Some("escritorio.ai_nota_deepseek_r1_7b"),
+        "Qwen3-14B-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen3_14b"),
+        "DeepSeek-R1-Distill-Qwen-14B-Q4_K_M.gguf" => Some("escritorio.ai_nota_deepseek_r1_14b"),
+        "phi-4-Q4_K_M.gguf" => Some("escritorio.ai_nota_phi4_14b"),
+        "gpt-oss-20b-mxfp4.gguf" => Some("escritorio.ai_nota_gpt_oss_20b"),
+        "Qwen2.5-7B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen25_7b"),
+        "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_llama31_8b"),
+        "Mistral-7B-Instruct-v0.3-Q4_K_M.gguf" => Some("escritorio.ai_nota_mistral_7b"),
+        "gemma-2-9b-it-Q4_K_M.gguf" => Some("escritorio.ai_nota_gemma2_9b"),
+        "gemma-3-12b-it-Q4_K_M.gguf" => Some("escritorio.ai_nota_gemma3_12b"),
+        "Qwen2.5-14B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen25_14b"),
+        "Qwen3-4B-Instruct-2507-Q4_K_M.gguf" => Some("escritorio.ai_nota_qwen3_4b"),
+        "gemma-3-4b-it-Q4_K_M.gguf" => Some("escritorio.ai_nota_gemma3_4b"),
+        "Llama-3.2-3B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_llama32_3b"),
+        "Phi-3.5-mini-instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_phi35_mini"),
+        "Llama-3.2-1B-Instruct-Q4_K_M.gguf" => Some("escritorio.ai_nota_llama32_1b"),
+        "qwen2.5-coder-1.5b-q8_0.gguf" => Some("escritorio.ai_nota_qwen25_coder_15b_fim"),
+        "qwen2.5-coder-0.5b-q8_0.gguf" => Some("escritorio.ai_nota_qwen25_coder_05b_fim"),
+        "qwen2.5-coder-3b-q8_0.gguf" => Some("escritorio.ai_nota_qwen25_coder_3b_fim"),
+        _ => None,
+    }
+}
+
 // --- `models.env` (configuración compartida con el módulo de IA) -------------
 
 /// Configuración de IA ya resuelta (`models.env` + valores por defecto).
@@ -707,5 +742,28 @@ FIM_MODEL='/home/ana/models/fim.gguf'
             assert!(m.window_width <= w * 0.90);
             assert!(m.font_size_small >= 10.5);
         }
+    }
+
+    #[test]
+    fn every_preset_has_unique_i18n_note_key_in_reference_catalog() -> Result<(), String> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lang/es.toml");
+        let catalog = crate::language::Catalog::load(&path)
+            .map_err(|err| format!("no se pudo cargar es.toml: {err}"))?;
+        let mut seen = std::collections::BTreeSet::new();
+
+        for preset in presets() {
+            let full_key = preset_note_key(&preset.file)
+                .ok_or_else(|| format!("falta clave i18n para {}", preset.file))?;
+            if !seen.insert(full_key) {
+                return Err(format!("clave i18n duplicada: {full_key}"));
+            }
+            let (section, name) = full_key
+                .split_once('.')
+                .ok_or_else(|| format!("clave i18n sin sección: {full_key}"))?;
+            if catalog.get(section, name).is_none() {
+                return Err(format!("clave ausente en es.toml: {full_key}"));
+            }
+        }
+        Ok(())
     }
 }

@@ -13,7 +13,7 @@ use gpui::{
 };
 use md_core::{
     AiCatalogItem, AiCategoryFilter, AiPanelMetrics, CAT_CODE, CAT_FIM, CAT_GEN, CAT_LIGHT,
-    CAT_THINK, filter_ai_catalog, friendly_name, gib, visible_row_range,
+    CAT_THINK, ListViewport, filter_ai_catalog, friendly_name, gib,
 };
 
 use crate::ai::{self, AiRuntimeStatus};
@@ -76,7 +76,7 @@ pub(crate) struct AiView {
     filtered: Vec<usize>,
     category: AiCategoryFilter,
     query: String,
-    selected: usize,
+    viewport: ListViewport,
     chat_ref: String,
     fim_ref: String,
     ctx_size: u32,
@@ -98,7 +98,7 @@ impl AiView {
         let focus_handle = cx.focus_handle();
         window.focus(&focus_handle, cx);
 
-        let catalog = ai::build_catalog();
+        let catalog = ai::build_catalog(&texts);
         let filtered = filter_ai_catalog(&catalog, &AiCategoryFilter::All, "");
         let (chat_ref, fim_ref, ctx_size) = ai::read_saved_selection();
         let status = ai::runtime_status();
@@ -123,7 +123,7 @@ impl AiView {
             filtered,
             category: AiCategoryFilter::All,
             query: String::new(),
-            selected: 0,
+            viewport: ListViewport::new(),
             chat_ref,
             fim_ref,
             ctx_size,
@@ -140,16 +140,17 @@ impl AiView {
         self.status = ai::runtime_status();
         let is_downloading = self.status.downloading.is_some();
         if was_downloading && !is_downloading {
-            self.catalog = ai::build_catalog();
+            self.catalog = ai::build_catalog(&self.texts);
             self.filtered = filter_ai_catalog(&self.catalog, &self.category, &self.query);
-            self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+            self.viewport
+                .clamp(self.filtered.len(), self.metrics.visible_cards);
         }
         cx.notify();
     }
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.filtered = filter_ai_catalog(&self.catalog, &self.category, &self.query);
-        self.selected = 0;
+        self.viewport.reset();
         cx.notify();
     }
 
@@ -176,13 +177,10 @@ impl AiView {
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.filtered.is_empty() {
-            return;
-        }
-        let max_idx = (self.filtered.len() - 1) as isize;
-        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
-        if next != self.selected {
-            self.selected = next;
+        if self
+            .viewport
+            .move_selection(delta, self.filtered.len(), self.metrics.visible_cards)
+        {
             cx.notify();
         }
     }
@@ -249,7 +247,7 @@ impl AiView {
             return;
         }
         if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
-            if let Some(&idx) = self.filtered.get(self.selected) {
+            if let Some(&idx) = self.filtered.get(self.viewport.selected()) {
                 self.activate_item(idx, cx);
             }
             return;
@@ -291,14 +289,20 @@ impl AiView {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Lines(p) => -p.y,
-            ScrollDelta::Pixels(p) => -f32::from(p.y),
+        let changed = match event.delta {
+            ScrollDelta::Lines(p) => {
+                self.viewport
+                    .scroll_lines(-p.y, self.filtered.len(), self.metrics.visible_cards)
+            }
+            ScrollDelta::Pixels(p) => self.viewport.scroll_pixels(
+                -f32::from(p.y),
+                (self.metrics.card_height * 0.55).clamp(36.0, 56.0),
+                self.filtered.len(),
+                self.metrics.visible_cards,
+            ),
         };
-        if delta > 0.0 {
-            self.move_selection(1, cx);
-        } else if delta < 0.0 {
-            self.move_selection(-1, cx);
+        if changed {
+            cx.notify();
         }
     }
 }
@@ -318,12 +322,22 @@ fn category_list() -> Vec<AiCategoryFilter> {
 fn short_category_label(cat: &AiCategoryFilter, texts: &Texts) -> String {
     match cat {
         AiCategoryFilter::All => texts.t("escritorio.emoji_cat_all"),
-        AiCategoryFilter::Downloaded => texts.t("escritorio.ai_descargados"),
-        AiCategoryFilter::Category(name) if name == CAT_THINK => "Razon.".to_owned(),
-        AiCategoryFilter::Category(name) if name == CAT_GEN => "General".to_owned(),
-        AiCategoryFilter::Category(name) if name == CAT_LIGHT => "Ligeros".to_owned(),
-        AiCategoryFilter::Category(name) if name == CAT_FIM => "FIM".to_owned(),
-        AiCategoryFilter::Category(name) if name == CAT_CODE => "Código".to_owned(),
+        AiCategoryFilter::Downloaded => texts.t("escritorio.ai_panel_cat_instalados"),
+        AiCategoryFilter::Category(name) if name == CAT_THINK => {
+            texts.t("escritorio.ai_panel_cat_razonamiento")
+        }
+        AiCategoryFilter::Category(name) if name == CAT_GEN => {
+            texts.t("escritorio.ai_panel_cat_general")
+        }
+        AiCategoryFilter::Category(name) if name == CAT_LIGHT => {
+            texts.t("escritorio.ai_panel_cat_ligeros")
+        }
+        AiCategoryFilter::Category(name) if name == CAT_FIM => {
+            texts.t("escritorio.ai_panel_cat_fim")
+        }
+        AiCategoryFilter::Category(name) if name == CAT_CODE => {
+            texts.t("escritorio.ai_panel_cat_codigo")
+        }
         AiCategoryFilter::Category(name) => name.clone(),
     }
 }
@@ -575,7 +589,7 @@ impl Render for AiView {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.visual_badge_text)
-                                    .child("CHAT:"),
+                                    .child(self.texts.t("escritorio.ai_panel_etiqueta_chat")),
                             )
                             .child(div().text_color(t.text).truncate().child(chat_name)),
                     )
@@ -596,7 +610,7 @@ impl Render for AiView {
                                 div()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.bg_badge_text)
-                                    .child("FIM:"),
+                                    .child(self.texts.t("escritorio.ai_panel_etiqueta_fim")),
                             )
                             .child(div().text_color(t.text).truncate().child(fim_name)),
                     ),
@@ -776,7 +790,8 @@ impl Render for AiView {
             .child(cat_row);
 
         let total_filtered = self.filtered.len();
-        let range = visible_row_range(total_filtered, self.selected, m.visible_cards);
+        let range = self.viewport.visible_range(total_filtered, m.visible_cards);
+        let selected = self.viewport.selected();
         let list_h = (m.visible_cards as f32) * m.card_height
             + (m.visible_cards.saturating_sub(1) as f32) * m.card_gap;
 
@@ -798,7 +813,7 @@ impl Render for AiView {
                     .bg(t.slot_idle_bg)
                     .text_size(px(m.font_size_normal))
                     .text_color(t.subtext)
-                    .child(self.texts.t("escritorio.ai_sin_modelos")),
+                    .child(self.texts.t("escritorio.ai_panel_vacio")),
             );
         } else {
             for pos in range {
@@ -808,7 +823,7 @@ impl Render for AiView {
                 let Some(item) = self.catalog.get(idx) else {
                     continue;
                 };
-                let is_selected = pos == self.selected;
+                let is_selected = pos == selected;
                 let is_assigned = item.reference == self.chat_ref || item.reference == self.fim_ref;
 
                 let state_badge = if item.downloaded {
@@ -977,8 +992,7 @@ impl Render for AiView {
                         })
                     })
                     .on_hover(cx.listener(move |view, hovered: &bool, _win, cx| {
-                        if *hovered && view.selected != pos {
-                            view.selected = pos;
+                        if *hovered && view.viewport.hover(pos, view.filtered.len()) {
                             cx.notify();
                         }
                     }))

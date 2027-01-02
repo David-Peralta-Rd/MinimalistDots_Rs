@@ -11,6 +11,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -154,8 +155,11 @@ pub fn trigger_or_spawn(
     initial_panel: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let sock = socket_path();
-    if send_command(&sock, panel_cmd).is_ok() {
+    if is_current_daemon(&sock) && send_command(&sock, panel_cmd).is_ok() {
         return Ok(());
+    }
+    if send_command(&sock, "ping").is_ok() {
+        stop_stale_daemon(&sock);
     }
 
     let exe = std::env::current_exe()?;
@@ -171,7 +175,7 @@ pub fn trigger_or_spawn(
 /// Ejecuta el bucle residente único de GPUI.
 pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let sock = socket_path();
-    if send_command(&sock, "ping").is_ok() {
+    if is_current_daemon(&sock) {
         if let Some(panel) = initial_panel {
             let cmd = match Panel::from_name(panel) {
                 Some(Panel::Process) => "process:open",
@@ -183,6 +187,9 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             let _ = send_command(&sock, cmd);
         }
         return Ok(());
+    }
+    if send_command(&sock, "ping").is_ok() {
+        stop_stale_daemon(&sock);
     }
 
     // Cierra limpiamente el socket legado del antiguo demonio solo-launcher.
@@ -197,7 +204,9 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
     }
     let _ = fs::remove_file(&sock);
 
+    let exe_fp = current_exe_fingerprint().unwrap_or_default();
     let listener = UnixListener::bind(&sock)?;
+    let sock_id = file_inode_id(&sock);
     let (tx, rx) = async_channel::bounded::<DaemonCmd>(32);
 
     let sock_for_thread = sock.clone();
@@ -218,6 +227,11 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                 let _ = stream.flush();
                 continue;
             }
+            if cmd == "exe" {
+                let _ = stream.write_all(format!("{exe_fp}\n").as_bytes());
+                let _ = stream.flush();
+                continue;
+            }
             if cmd == "quit" {
                 let _ = tx.try_send(DaemonCmd::Quit);
                 let _ = stream.write_all(b"ok\n");
@@ -234,7 +248,7 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             let _ = stream.write_all(response.as_bytes());
             let _ = stream.flush();
         }
-        let _ = fs::remove_file(&sock_for_thread);
+        remove_socket_if_owned(&sock_for_thread, sock_id);
     });
 
     let initial_panel_parsed = initial_panel.and_then(Panel::from_name);
@@ -286,7 +300,7 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
             .detach();
         });
 
-    let _ = fs::remove_file(&sock);
+    remove_socket_if_owned(&sock, sock_id);
     Ok(())
 }
 
@@ -496,8 +510,93 @@ fn send_command(sock: &Path, cmd: &str) -> Result<String, std::io::Error> {
     Ok(reply.trim().to_owned())
 }
 
+fn file_inode_id(path: &Path) -> Option<(u64, u64)> {
+    fs::metadata(path).ok().map(|meta| (meta.dev(), meta.ino()))
+}
+
+fn current_exe_fingerprint() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let (dev, ino) = file_inode_id(&exe)?;
+    Some(format!("{dev}:{ino}"))
+}
+
+fn is_current_daemon(sock: &Path) -> bool {
+    let Some(local) = current_exe_fingerprint() else {
+        return false;
+    };
+    matches!(send_command(sock, "exe"), Ok(remote) if remote == local)
+}
+
+fn stop_stale_daemon(sock: &Path) {
+    if send_command(sock, "quit").is_ok() {
+        for _ in 0..40 {
+            if !sock.exists() && send_command(sock, "ping").is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        // Espera breve para que un demonio antiguo termine `cx.quit()` y su borrado del socket.
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn remove_socket_if_owned(sock: &Path, expected_id: Option<(u64, u64)>) {
+    if expected_id.is_some() && file_inode_id(sock) == expected_id {
+        let _ = fs::remove_file(sock);
+    }
+}
+
 fn file_mtime(path: &Path) -> Option<SystemTime> {
     fs::metadata(path)
         .ok()
         .and_then(|meta| meta.modified().ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remove_socket_if_owned_only_deletes_matching_inode() -> Result<(), std::io::Error> {
+        let pid = std::process::id();
+        let sock = std::env::temp_dir().join(format!("md-ui-host-test-{pid}.sock"));
+        let replacement = std::env::temp_dir().join(format!("md-ui-host-test-{pid}.new"));
+
+        fs::write(&sock, b"old")?;
+        let old_id = file_inode_id(&sock);
+
+        fs::write(&replacement, b"new")?;
+        fs::rename(&replacement, &sock)?;
+        let new_id = file_inode_id(&sock);
+
+        assert_ne!(old_id, new_id);
+
+        remove_socket_if_owned(&sock, old_id);
+        assert!(sock.exists());
+
+        remove_socket_if_owned(&sock, new_id);
+        assert!(!sock.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn parse_daemon_cmd_handles_all_panels() {
+        assert_eq!(
+            parse_daemon_cmd("notify:toggle"),
+            Some(DaemonCmd::Toggle(Panel::Notify))
+        );
+        assert_eq!(
+            parse_daemon_cmd("ai:open"),
+            Some(DaemonCmd::Open(Panel::Ai))
+        );
+        assert_eq!(
+            parse_daemon_cmd("process:close"),
+            Some(DaemonCmd::Close(Panel::Process))
+        );
+        assert_eq!(
+            parse_daemon_cmd("toggle"),
+            Some(DaemonCmd::Toggle(Panel::Launcher))
+        );
+        assert_eq!(parse_daemon_cmd("unknown:toggle"), None);
+    }
 }

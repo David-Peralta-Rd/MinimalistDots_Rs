@@ -1,10 +1,12 @@
 import shutil
+import socket
+import threading
 from pathlib import Path
 
 import pytest
 from installer.context import Context
 from installer.paths import Paths
-from installer.steps import ai, lang, network, services, zsh
+from installer.steps import ai, lang, network, rust, services, zsh
 
 
 def _paths(tmp_path: Path) -> Paths:
@@ -119,3 +121,36 @@ def test_ai_copies_templates_and_configs(
     assert (paths.home / ".gemini" / "config").is_dir()
     assert (paths.home / ".gemini" / "config" / "rules" / "ui-design.md").exists()
     assert (paths.home / ".gemini" / "config" / "skills" / "idea" / "SKILL.md").exists()
+
+
+def test_restart_ui_daemon_sends_quit_when_socket_active(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+
+    assert not rust.restart_ui_daemon(tmp_path / "md")
+
+    sock_path = tmp_path / "md-ui.sock"
+    received: list[str] = []
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(str(sock_path))
+        server.listen(1)
+
+        def serve_once() -> None:
+            conn, _ = server.accept()
+            with conn:
+                data = conn.recv(64).decode().strip()
+                received.append(data)
+                conn.sendall(b"ok\n")
+            sock_path.unlink(missing_ok=True)
+
+        worker = threading.Thread(target=serve_once)
+        worker.start()
+        try:
+            assert rust.restart_ui_daemon(tmp_path / "md")
+        finally:
+            worker.join(timeout=2.0)
+
+    assert received == ["quit"]
