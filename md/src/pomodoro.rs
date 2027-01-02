@@ -1,25 +1,31 @@
-//! Subcomando `pomodoro`: temporizador de concentración/descanso.
+//! Subcomando `pomodoro`: temporizador de concentración/descanso nativo en GPUI.
 //!
-//! Reemplaza a `pomodoro.sh` + `pomodoro.qml` (Quickshell). La máquina de estados
-//! vive en `md_core::Pomodoro`, el widget en `md_ui::MdPomodoro` y aquí se
-//! orquesta: preguntas, sonido, control por proceso (`toggle`/`stop`) y avisos.
-//!
-//! Modelo de procesos (igual que el script original):
-//! - `md pomodoro toggle`/`start`/`test` preguntan (o no) y lanzan
-//!   `md pomodoro serve` **desacoplado** con `setsid`; ese proceso escribe su PID
-//!   en `widget.pid` y es el que `toggle`/`stop` matan.
-//! - El sonido se reproduce en `md pomodoro sound`, también desacoplado, y
-//!   `stop` corta el aviso si sigue sonando.
+//! La máquina de estados vive en `md_core::Pomodoro`, las métricas adaptativas
+//! en `md_core::PomodoroMetrics`, y la ventana persistente vive dentro del
+//! demonio residente (`crate::ui_host`).
+//! - En concentración o descanso minimizado: tarjeta compacta justo encima de
+//!   Ironbar (`Anchor::BOTTOM`, `bottom_margin`), discreta en reposo y nítida
+//!   al pasar el ratón.
+//! - En descanso: tarjeta grande centrada (`Anchor::empty()`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use clap::Subcommand;
+use gpui::{
+    AppContext, AsyncApp, Bounds, Context, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions, div,
+    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
+    point, px, size,
+};
+use md_core::{MenuEntry, Phase, Pomodoro, PomodoroMetrics};
 
-use crate::menu::{MenuResult, run_entries};
-use md_core::MenuEntry;
-
+use crate::gpui_theme::GpuiTheme;
 use crate::i18n::Texts;
+use crate::menu::{MenuResult, run_entries};
+use crate::ui_host::{self, HostState};
 use crate::util::notify_send;
 
 // --- Sonido de aviso (se cambia solo aquí, no hay menú) ---------------------
@@ -153,10 +159,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
 /// Detiene el temporizador y corta el sonido.
 fn stop() -> Result<(), Box<dyn std::error::Error>> {
     stop_sound();
-    if let Some(pid) = read_pid("widget.pid") {
-        let _ = Command::new("kill").arg(pid.to_string()).status();
-    }
-    let _ = std::fs::remove_file(state_dir().join("widget.pid"));
+    ui_host::send_if_running("pomodoro:stop");
     let texts = Texts::load();
     notify_send(
         "Pomodoro",
@@ -169,7 +172,8 @@ fn stop() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Prueba rápida para ver la tarjeta de descanso sin esperar 25 minutos.
 fn test() -> Result<(), Box<dyn std::error::Error>> {
-    stop()?;
+    stop_sound();
+    ui_host::send_if_running("pomodoro:stop");
     let texts = Texts::load();
     notify_send(
         "Pomodoro",
@@ -180,69 +184,567 @@ fn test() -> Result<(), Box<dyn std::error::Error>> {
     launch(6, 20, 2)
 }
 
-/// Ejecuta el widget en primer plano (proceso desacoplado por `launch`).
+/// Compatibilidad con `md pomodoro serve`: delega en el demonio GPUI residente.
 fn serve(focus: u32, brk: u32, sessions: u32) -> Result<(), Box<dyn std::error::Error>> {
-    let texts = Texts::load();
-    std::fs::create_dir_all(state_dir())?;
-    std::fs::write(
-        state_dir().join("widget.pid"),
-        std::process::id().to_string(),
-    )?;
+    launch(focus, brk, sessions)
+}
 
-    let mut child = std::process::Command::new("qs")
-        .arg("-p")
-        .arg(format!(
-            "{}/.local/bin/MinimalistDots_Rs/quickshell/Pomodoro.qml",
-            std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned())
-        ))
-        .env("MD_POMODORO_FOCUS", focus.to_string())
-        .env("MD_POMODORO_BREAK", brk.to_string())
-        .env("MD_POMODORO_SESSIONS", sessions.to_string())
-        .env(
-            "MD_POMODORO_FOCUS_LABEL",
-            texts.t("escritorio.pomodoro_a_concentrarse"),
-        )
-        .env(
-            "MD_POMODORO_BREAK_LABEL",
-            texts.t("escritorio.pomodoro_descansar"),
-        )
-        .env(
-            "MD_POMODORO_PAUSED_LABEL",
-            texts.t("escritorio.pomodoro_en_pausa"),
-        )
-        .env(
-            "MD_POMODORO_PAUSE_LABEL",
-            texts.t("escritorio.pomodoro_pausar"),
-        )
-        .env(
-            "MD_POMODORO_RESUME_LABEL",
-            texts.t("escritorio.pomodoro_reanudar"),
-        )
-        .env(
-            "MD_POMODORO_RESTART_LABEL",
-            texts.t("escritorio.pomodoro_reiniciar"),
-        )
-        .env(
-            "MD_POMODORO_CLOSE_LABEL",
-            texts.t("escritorio.pomodoro_detener"),
-        )
-        .env(
-            "MD_POMODORO_MINIMIZE_LABEL",
-            texts.t("escritorio.pomodoro_minimizar"),
-        )
-        .env(
-            "MD_POMODORO_TIP_LABEL",
-            texts.t("escritorio.pomodoro_levantate"),
-        )
-        .env(
-            "MD_POMODORO_COMPLETED_LABEL",
-            texts.t("escritorio.pomodoro_completado"),
-        )
-        .spawn()?;
+/// Reproduce el sonido en un subproceso desacoplado (usado al cambiar de fase).
+pub(crate) fn spawn_sound_detached() {
+    let Ok(exe) = current_exe() else {
+        return;
+    };
+    let _ = Command::new(exe)
+        .args(["pomodoro", "sound"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
 
-    // El proceso vive mientras el widget (QuickShell) esté abierto.
-    let _ = child.wait();
-    Ok(())
+/// Corta el sonido activo (invocado desde la UI GPUI).
+pub(crate) fn stop_sound_public() {
+    stop_sound();
+}
+
+const PREFERRED_MONO_FONTS: &[&str] = &[
+    "Noto Sans Mono",
+    "Noto Sans Mono Black",
+    "JetBrainsMono Nerd Font",
+    "JetBrainsMono Nerd Font Mono",
+    "JetBrains Mono",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+];
+
+fn resolve_mono_font(cx: &Context<PomodoroView>) -> Option<SharedString> {
+    let available = cx.text_system().all_font_names();
+    PREFERRED_MONO_FONTS
+        .iter()
+        .find(|wanted| available.iter().any(|name| name == *wanted))
+        .map(|name| SharedString::from(*name))
+}
+
+/// Abre la ventana de Pomodoro (compacta sobre Ironbar o tarjeta de descanso centrada).
+pub(crate) async fn open_window(
+    cx: &mut AsyncApp,
+    state: &HostState,
+    shared: Arc<Mutex<Pomodoro>>,
+    big_break: bool,
+) -> Option<WindowHandle<PomodoroView>> {
+    let monitor = ui_host::focused_monitor_geometry();
+    let (display_id, screen_w, screen_h) =
+        cx.update(|cx| ui_host::resolve_target_display(cx, monitor));
+    let metrics = PomodoroMetrics::from_screen(screen_w, screen_h);
+    let theme = state.theme;
+    let texts = state.texts.clone();
+
+    let (win_w, win_h, namespace, anchor, margin) = if big_break {
+        (
+            metrics.big_width,
+            metrics.big_height,
+            "md.pomodoro.break",
+            Anchor::empty(),
+            None,
+        )
+    } else {
+        (
+            metrics.small_width,
+            metrics.small_height,
+            "md.pomodoro.small",
+            Anchor::BOTTOM,
+            Some((px(0.0), px(0.0), px(metrics.bottom_margin), px(0.0))),
+        )
+    };
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(win_w), px(win_h)),
+        })),
+        titlebar: None,
+        focus: false,
+        show: true,
+        display_id,
+        app_id: Some(namespace.to_owned()),
+        window_background: WindowBackgroundAppearance::Transparent,
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: namespace.to_owned(),
+            layer: Layer::Overlay,
+            anchor,
+            exclusive_zone: Some(px(0.0)),
+            exclusive_edge: None,
+            margin,
+            keyboard_interactivity: KeyboardInteractivity::None,
+        }),
+        ..Default::default()
+    };
+
+    let task = cx.update(|cx| {
+        cx.open_window(options, move |_window, cx| {
+            cx.new(|cx| PomodoroView::new(shared, big_break, theme, metrics, texts, cx))
+        })
+    });
+
+    task.await.ok()
+}
+
+/// Vista GPUI del temporizador Pomodoro (compacta o descanso centrado).
+pub(crate) struct PomodoroView {
+    shared: Arc<Mutex<Pomodoro>>,
+    big_break: bool,
+    hovered: bool,
+    font_family: Option<SharedString>,
+    theme: GpuiTheme,
+    metrics: PomodoroMetrics,
+    texts: Texts,
+}
+
+impl PomodoroView {
+    fn new(
+        shared: Arc<Mutex<Pomodoro>>,
+        big_break: bool,
+        theme: GpuiTheme,
+        metrics: PomodoroMetrics,
+        texts: Texts,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let font_family = resolve_mono_font(cx);
+        Self {
+            shared,
+            big_break,
+            hovered: false,
+            font_family,
+            theme,
+            metrics,
+            texts,
+        }
+    }
+
+    /// Solicita repintado tras cada tick del demonio.
+    pub(crate) fn notify_refresh(&mut self, cx: &mut Context<Self>) {
+        cx.notify();
+    }
+
+    fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        if let Ok(mut p) = self.shared.lock() {
+            p.toggle_pause();
+        }
+        cx.notify();
+    }
+
+    fn restart_phase(&mut self) {
+        if let Ok(mut p) = self.shared.lock() {
+            p.restart_phase();
+        }
+        std::thread::spawn(|| {
+            ui_host::send_if_running("pomodoro:sync");
+        });
+    }
+
+    fn minimize_break(&mut self) {
+        if let Ok(mut p) = self.shared.lock() {
+            p.collapse();
+        }
+        std::thread::spawn(|| {
+            ui_host::send_if_running("pomodoro:sync");
+        });
+    }
+
+    fn expand_if_minimized_break(&mut self) {
+        let should_sync = if let Ok(mut p) = self.shared.lock() {
+            if matches!(p.phase(), Phase::Break) && p.collapsed() {
+                p.expand();
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if should_sync {
+            std::thread::spawn(|| {
+                ui_host::send_if_running("pomodoro:sync");
+            });
+        }
+    }
+
+    fn stop_timer(&mut self) {
+        let msg = self.texts.t("escritorio.pomodoro_detenido");
+        std::thread::spawn(move || {
+            stop_sound_public();
+            ui_host::send_if_running("pomodoro:stop");
+            notify_send("Pomodoro", 2500, &msg, "");
+        });
+    }
+
+    fn render_small(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.metrics;
+        let t = self.theme;
+        let (clock_text, session_text, pct, paused, is_break) = self
+            .shared
+            .lock()
+            .map(|p| {
+                (
+                    p.clock_text(),
+                    format!("{}/{}", p.session(), p.total()),
+                    p.pct(),
+                    p.paused(),
+                    matches!(p.phase(), Phase::Break),
+                )
+            })
+            .unwrap_or_else(|_| ("00:00".to_owned(), "1/1".to_owned(), 0, false, false));
+
+        let fill_w = ((pct.min(100) as f32 / 100.0) * m.small_bar_width).round();
+        let time_color = if paused {
+            t.subtext
+        } else if is_break {
+            t.danger_text
+        } else {
+            t.text
+        };
+
+        let mut time_el = div()
+            .w_full()
+            .text_size(px(m.small_font_time))
+            .font_weight(FontWeight::BLACK)
+            .text_color(time_color)
+            .whitespace_nowrap();
+        if let Some(ref family) = self.font_family {
+            time_el = time_el.font_family(family.clone());
+        }
+
+        let left_area = div()
+            .id("pomodoro-small-info")
+            .on_click(cx.listener(|view, _ev, _win, _cx| {
+                view.expand_if_minimized_break();
+            }))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .justify_center()
+            .gap(px(2.0))
+            .child(time_el.child(clock_text))
+            .child(
+                div()
+                    .text_size(px(m.small_font_session))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.subtext)
+                    .whitespace_nowrap()
+                    .child(session_text),
+            )
+            .child(
+                div()
+                    .w(px(m.small_bar_width))
+                    .h(px(3.0))
+                    .rounded_full()
+                    .bg(t.slot_idle_bg)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w(px(fill_w))
+                            .h_full()
+                            .rounded_full()
+                            .bg(t.danger_text),
+                    ),
+            );
+
+        let pause_glyph = if paused { "▶" } else { "❚❚" };
+        let controls = div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .w(px(m.small_btn_w))
+            .justify_center()
+            .gap(px(3.0))
+            .child(
+                div()
+                    .id("pomodoro-small-pause")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(m.small_btn_w))
+                    .h(px(m.small_btn_h))
+                    .rounded(px(m.small_radius_btn))
+                    .bg(t.slot_idle_bg)
+                    .text_size(px(8.0))
+                    .text_color(t.text)
+                    .hover(move |s| s.bg(t.slot_hover_bg))
+                    .on_click(cx.listener(|view, _ev, _win, cx| {
+                        view.toggle_pause(cx);
+                    }))
+                    .child(pause_glyph),
+            )
+            .child(
+                div()
+                    .id("pomodoro-small-restart")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(m.small_btn_w))
+                    .h(px(m.small_btn_h))
+                    .rounded(px(m.small_radius_btn))
+                    .bg(t.slot_idle_bg)
+                    .text_size(px(9.0))
+                    .text_color(t.text)
+                    .hover(move |s| s.bg(t.slot_hover_bg))
+                    .on_click(cx.listener(|view, _ev, _win, _cx| {
+                        view.restart_phase();
+                    }))
+                    .child("↻"),
+            )
+            .child(
+                div()
+                    .id("pomodoro-small-stop")
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(m.small_btn_w))
+                    .h(px(m.small_btn_h))
+                    .rounded(px(m.small_radius_btn))
+                    .bg(t.slot_idle_bg)
+                    .text_size(px(8.0))
+                    .text_color(t.subtext)
+                    .hover(move |s| s.bg(t.danger_hover_bg).text_color(t.danger_text))
+                    .on_click(cx.listener(|view, _ev, _win, _cx| {
+                        view.stop_timer();
+                    }))
+                    .child("✕"),
+            );
+
+        let inner = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .size_full()
+            .min_w_0()
+            .p(px(m.small_inner_pad))
+            .gap(px(6.0))
+            .rounded(px(m.small_radius_inner))
+            .border_1()
+            .bg(t.inner_bg)
+            .border_color(if paused {
+                t.slot_idle_border
+            } else if is_break {
+                t.danger_border
+            } else {
+                t.inner_border
+            })
+            .child(left_area)
+            .child(controls);
+
+        div()
+            .id("pomodoro-small-outer")
+            .on_hover(cx.listener(|view, hovered: &bool, _win, cx| {
+                if view.hovered != *hovered {
+                    view.hovered = *hovered;
+                    cx.notify();
+                }
+            }))
+            .flex()
+            .size_full()
+            .opacity(if self.hovered { 1.0 } else { 0.45 })
+            .p(px(m.small_frame_gap))
+            .rounded(px(m.small_radius_outer))
+            .border_1()
+            .bg(t.outer_bg)
+            .border_color(t.outer_border)
+            .child(inner)
+    }
+
+    fn render_big_break(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.metrics;
+        let t = self.theme;
+        let (clock_text, session_text, pct, paused) = self
+            .shared
+            .lock()
+            .map(|p| {
+                (
+                    p.clock_text(),
+                    format!("{}/{}", p.session(), p.total()),
+                    p.pct(),
+                    p.paused(),
+                )
+            })
+            .unwrap_or_else(|_| ("00:00".to_owned(), "1/1".to_owned(), 0, false));
+
+        let fill_w = ((pct.min(100) as f32 / 100.0) * m.big_bar_width).round();
+        let heading = if paused {
+            self.texts.t("escritorio.pomodoro_en_pausa")
+        } else {
+            self.texts.t("escritorio.pomodoro_descansar")
+        };
+        let pause_label = if paused {
+            self.texts.t("escritorio.pomodoro_reanudar")
+        } else {
+            self.texts.t("escritorio.pomodoro_pausar")
+        };
+
+        let mut time_el = div()
+            .text_size(px(m.big_font_time))
+            .font_weight(FontWeight::BLACK)
+            .text_color(if paused { t.subtext } else { t.text })
+            .whitespace_nowrap();
+        if let Some(ref family) = self.font_family {
+            time_el = time_el.font_family(family.clone());
+        }
+
+        let btn = |id: &'static str, label: String, danger: bool| {
+            div()
+                .id(id)
+                .flex()
+                .flex_1()
+                .min_w_0()
+                .items_center()
+                .justify_center()
+                .h(px(m.big_btn_height))
+                .px(px(6.0))
+                .rounded(px(m.big_radius_control))
+                .border_1()
+                .bg(if danger { t.danger_bg } else { t.slot_idle_bg })
+                .border_color(if danger {
+                    t.danger_border
+                } else {
+                    t.slot_idle_border
+                })
+                .text_size(px(m.big_font_normal * 0.92))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(if danger { t.danger_text } else { t.text })
+                .hover(move |s| {
+                    if danger {
+                        s.bg(t.danger_hover_bg)
+                    } else {
+                        s.bg(t.slot_hover_bg).border_color(t.slot_hover_border)
+                    }
+                })
+                .whitespace_nowrap()
+                .truncate()
+                .child(label)
+        };
+
+        let inner = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .size_full()
+            .min_w_0()
+            .p(px(m.big_inner_pad))
+            .gap(px(10.0))
+            .rounded(px(m.big_radius_inner))
+            .border_1()
+            .bg(t.inner_bg)
+            .border_color(if paused {
+                t.slot_idle_border
+            } else {
+                t.danger_border
+            })
+            .child(
+                div()
+                    .text_size(px(m.big_font_title))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(if paused { t.subtext } else { t.danger_text })
+                    .truncate()
+                    .child(heading),
+            )
+            .child(time_el.child(clock_text))
+            .child(
+                div()
+                    .text_size(px(m.big_font_normal))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.subtext)
+                    .child(session_text),
+            )
+            .child(
+                div()
+                    .text_size(px(m.big_font_normal))
+                    .text_color(t.subtext)
+                    .truncate()
+                    .child(self.texts.t("escritorio.pomodoro_levantate")),
+            )
+            .child(
+                div()
+                    .w(px(m.big_bar_width))
+                    .h(px(6.0))
+                    .rounded_full()
+                    .bg(t.slot_idle_bg)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .w(px(fill_w))
+                            .h_full()
+                            .rounded_full()
+                            .bg(t.danger_text),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .gap(px(8.0))
+                    .child(
+                        btn("pomodoro-big-pause", pause_label, false).on_click(cx.listener(
+                            |view, _ev, _win, cx| {
+                                view.toggle_pause(cx);
+                            },
+                        )),
+                    )
+                    .child(
+                        btn(
+                            "pomodoro-big-restart",
+                            self.texts.t("escritorio.pomodoro_reiniciar"),
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _ev, _win, _cx| {
+                            view.restart_phase();
+                        })),
+                    )
+                    .child(
+                        btn(
+                            "pomodoro-big-minimize",
+                            self.texts.t("escritorio.pomodoro_minimizar"),
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _ev, _win, _cx| {
+                            view.minimize_break();
+                        })),
+                    )
+                    .child(
+                        btn(
+                            "pomodoro-big-stop",
+                            self.texts.t("escritorio.pomodoro_detener"),
+                            true,
+                        )
+                        .on_click(cx.listener(|view, _ev, _win, _cx| {
+                            view.stop_timer();
+                        })),
+                    ),
+            );
+
+        div()
+            .id("pomodoro-big-outer")
+            .flex()
+            .size_full()
+            .p(px(m.big_frame_gap))
+            .rounded(px(m.big_radius_outer))
+            .border_1()
+            .bg(t.outer_bg)
+            .border_color(t.outer_border)
+            .child(inner)
+    }
+}
+
+impl Render for PomodoroView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.big_break {
+            self.render_big_break(cx).into_any_element()
+        } else {
+            self.render_small(cx).into_any_element()
+        }
+    }
 }
 
 // Texto "Sesión X de Y" con los marcadores ya sustituidos.
@@ -303,25 +805,11 @@ fn current_exe() -> Result<PathBuf, std::io::Error> {
     std::env::current_exe()
 }
 
-/// Lanza `md pomodoro serve` desacoplado (nueva sesión con `setsid`).
+/// Lanza el temporizador Pomodoro dentro del demonio residente GPUI.
 fn launch(focus: u32, brk: u32, sessions: u32) -> Result<(), Box<dyn std::error::Error>> {
-    Command::new("setsid")
-        .arg(current_exe()?)
-        .args([
-            "pomodoro",
-            "serve",
-            "--focus",
-            &focus.to_string(),
-            "--brk",
-            &brk.to_string(),
-            "--sessions",
-            &sessions.to_string(),
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
+    let cmd = format!("pomodoro:start:{focus}:{brk}:{sessions}");
+    let init = format!("pomodoro:{focus}:{brk}:{sessions}");
+    ui_host::trigger_or_spawn(&cmd, &init)
 }
 
 /// Lee un PID guardado en `state_dir()/name`.
@@ -337,9 +825,9 @@ fn pid_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// ¿Hay un temporizador (widget) en curso?
+/// ¿Hay un temporizador (widget) en curso en el demonio GPUI?
 fn widget_running() -> bool {
-    read_pid("widget.pid").is_some_and(pid_alive)
+    ui_host::query_if_running("pomodoro:status").as_deref() == Some("running")
 }
 
 /// ¿Hay preguntas abiertas (proceso `start` esperando respuesta)?

@@ -188,37 +188,6 @@ bright7={texto}   # Blanco brillante
 '''
 
 
-def generate_quickshell_palette(palette: dict[str, str]) -> str:
-    def c(key: str) -> str:
-        return palette.get(key, "#000000")
-
-    return f'''// Generado desde theme/palette.toml. NO EDITES A MANO.
-import QtQuick
-
-QtObject {{
-    readonly property color fondo: "{c("fondo")}"
-    readonly property color superficie: "{c("superficie")}"
-    readonly property color seleccion: "{c("seleccion")}"
-    readonly property color bordeInactivo: "{c("borde_inactivo")}"
-    readonly property color bordeActivo: "{c("borde_activo")}"
-    readonly property color texto: "{c("texto")}"
-    readonly property color textoSuave: "{c("texto_suave")}"
-    readonly property color acentoAzul: "{c("acento_azul")}"
-    readonly property color acentoVerde: "{c("acento_verde")}"
-    readonly property color acentoRojo: "{c("acento_rojo")}"
-    readonly property color acentoAmarillo: "{c("acento_amarillo")}"
-    readonly property color acentoMagenta: "{c("acento_magenta")}"
-    readonly property color acentoCian: "{c("acento_cian")}"
-    readonly property color hover: "{c("hover")}"
-    readonly property color tarjeta: "{c("tarjeta")}"
-    readonly property color textoPausado: "{c("texto_pausado")}"
-    readonly property color contrasteClaro: "{c("texto_contraste_claro")}"
-    readonly property color contrasteOscuro: "{c("texto_contraste_oscuro")}"
-    readonly property color overlay: "{c("overlay")}"
-}}
-'''
-
-
 def generate_ironbar_colors_css(palette: dict[str, str]) -> str:
     """Genera `colors.css` para Ironbar desde `theme/palette.toml`."""
     fondo = palette.get("fondo", "#0d0f14")

@@ -9,7 +9,7 @@ Hitos 0-7 de docs/MIGRATION.md: instalador Python con paridad, `md` con menús, 
 - Binarios precompilados con atestaciones (ADR-0005).
 
 ## Después
-- Layer-shell propio si el spike lo exige (ADR-0003).
+- GPUI `LayerShell` nativo ya operativo (ADR-0003 reemplazado).
 - Soporte de más idiomas por contribución externa.
 
 ## Ideas y futuros desarrollos
@@ -24,4 +24,4 @@ Hitos 0-7 de docs/MIGRATION.md: instalador Python con paridad, `md` con menús, 
 | Vista previa de idioma en el menú | Pulido | Catálogos ya cargables en md_core |
 | Actualizador de modelos (`md ai pull`) | Depende de H6 | models.env ya es contrato |
 | Empaquetar para el AUR | Requiere releases | `cargo install --locked` ya funciona |
-| Pruebas de captura de pantalla (UI) | Backend QuickShell/QML | lógica en Rust, vista en QML |
+| Pruebas de captura de pantalla (UI) | Backend GPUI (`LayerShell`) | lógica/métricas en `md-core`, vista en `md` |

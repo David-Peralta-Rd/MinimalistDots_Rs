@@ -101,11 +101,10 @@ def run(ctx: Context) -> None:
             _regen_colors(ctx)
 
     # Regenera archivos dependientes de la paleta (Hyprland, foot, hyprlock,
-    # QuickShell) para que todo siga a theme/palette.toml.
+    # Ironbar) para que todo siga a theme/palette.toml.
     palette = theme.load_palette(ctx.paths.palette)
     ctx.write(ctx.paths.hypr / "hyprlock.conf", theme.generate_hyprlock_conf(palette))
     ctx.write(ctx.paths.config / "foot" / "foot.ini", theme.generate_foot_ini(palette))
-    ctx.write(ctx.paths.quickshell_dest / "Palette.qml", theme.generate_quickshell_palette(palette))
     ctx.write(ctx.paths.config / "ironbar" / "colors.css", theme.generate_ironbar_colors_css(palette))
     ctx.write(ctx.paths.config / "minimalistdots" / "palette.toml", ctx.paths.palette.read_text(encoding="utf-8"))
 

@@ -1,8 +1,8 @@
 //! Subcomando `ai`: IA local — menú de modelos y servidores `llama-server`.
 //!
-//! Reemplaza a `llm_menu.sh` + el menú Quickshell. La lógica pura (catálogo de
-//! modelos, nombres amigables, `models.env`) vive en `md_core::ai`; aquí se
-//! orquesta: menús (`md_ui`), descargas (curl/aria2), procesos (`llama-server`
+//! La lógica pura (catálogo de modelos, nombres amigables, `models.env`, métricas)
+//! vive en `md_core::ai`; aquí se orquesta la interfaz GPUI (`ai_view`,
+//! `ai_code_view`), descargas (`curl`/`aria2c`), procesos (`llama-server`
 //! desacoplado con `setsid`), RAM y diagnóstico.
 //!
 //! Modelo de procesos (igual que el script original):
@@ -2526,10 +2526,66 @@ fn pick_project_dir() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     Ok(selected)
 }
 
+pub(crate) struct ProjectItem {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) badges: Vec<&'static str>,
+}
+
+pub(crate) fn projects_dir_public() -> PathBuf {
+    projects_dir()
+}
+
+pub(crate) fn list_projects() -> Vec<ProjectItem> {
+    let root = projects_dir();
+    if !root.is_dir() {
+        let _ = std::fs::create_dir_all(&root);
+    }
+    scan_projects(&root)
+        .into_iter()
+        .map(|p| {
+            let mut badges = Vec::new();
+            if p.path.join(".git").exists() {
+                badges.push("git");
+            }
+            if p.path.join("pyproject.toml").is_file() {
+                badges.push("Python");
+            }
+            if p.path.join("Cargo.toml").is_file() {
+                badges.push("Rust");
+            }
+            if p.path.join("compose.yaml").is_file() || p.path.join("docker-compose.yml").is_file()
+            {
+                badges.push("OCI");
+            }
+            ProjectItem {
+                name: p.name,
+                path: p.path,
+                badges,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn launch_project_gui(tool: &str, project_dir: &Path) {
+    let _ = if tool == "ide" {
+        code_ide(project_dir, &[], true)
+    } else {
+        code_antigravity(project_dir, &[])
+    };
+}
+
 /// `ai-code [--detach] [antigravity|app|ide] [.] [args…]`:
-/// Siempre pregunta qué proyecto de `~/projects` abrir vía QuickShell, salvo si se pasa `.`.
+/// Abre el selector nativo en GPUI encima de Ironbar salvo cuando se pasa `.` o argumentos extra.
 fn code(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let parsed = parse_code_args(args);
+    if !parsed.use_cwd && parsed.extra.is_empty() {
+        let (cmd, initial) = match parsed.tool.as_deref() {
+            Some("ide") => ("aicode:toggle:ide", "aicode:ide"),
+            _ => ("aicode:toggle:antigravity", "aicode:antigravity"),
+        };
+        return crate::ui_host::trigger_or_spawn(cmd, initial);
+    }
     let project_dir = if parsed.use_cwd {
         std::env::current_dir()?
     } else {

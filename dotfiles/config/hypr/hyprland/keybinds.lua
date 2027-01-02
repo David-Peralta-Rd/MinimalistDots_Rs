@@ -56,10 +56,12 @@ kb:category("Multimedia")
   :exec("SHIFT+I", vars.volume_up, "Subir volumen / Turn up the volume")
   :exec("SHIFT+K", vars.volume_down, "Bajar volumen / Lower volume")
   :exec("SHIFT+M", vars.volume_mute, "Volumen muteado / Volume Mute")
+  :exec("ALT+M", vars.volume_panel, "Control de audio (volumen y micrófono) / Audio control (volume & mic)")
 
 Keybinder.media("XF86AudioRaiseVolume", vars.volume_up,   "Subir volumen / Turn up the volume", true)
 Keybinder.media("XF86AudioLowerVolume", vars.volume_down, "Bajar volumen / Lower volume", true)
 Keybinder.media("XF86AudioMute",        vars.volume_mute, "Silenciar audio / Mute audio", true)
+Keybinder.media("XF86AudioMicMute",     vars.volume_mic_mute, "Silenciar micrófono / Mute microphone", true)
 
 -- ---------------------------------------------------------
 -- PRODUCTIVIDAD

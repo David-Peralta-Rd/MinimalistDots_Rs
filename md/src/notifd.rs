@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use md_core::Urgency;
+use md_core::{PopupNotification, Urgency};
 use std::sync::Mutex;
 use zbus::blocking::connection::Builder;
 use zbus::interface;
@@ -27,18 +27,7 @@ const HISTORY_KEEP: usize = 300;
 /// Aplicación cuyos avisos no se guardan en el historial (el propio menú).
 const IGNORED_APP: &str = "Historial";
 
-/// Estado de una notificación activa.
-#[derive(Clone, serde::Serialize)]
-struct ActiveNotification {
-    id: u64,
-    app: String,
-    summary: String,
-    body: String,
-    urgency: String,
-    progress: i32,
-}
-
-type ActiveList = Arc<Mutex<Vec<ActiveNotification>>>;
+type ActiveList = Arc<Mutex<Vec<PopupNotification>>>;
 type ExpiryList = Arc<Mutex<Vec<(u64, std::time::Instant, Option<Duration>)>>>;
 
 /// Estado compartido del demonio.
@@ -50,17 +39,43 @@ struct DaemonState {
     dnd: Arc<AtomicBool>,
 }
 
-const STATE_PATH: &str = "/tmp/md-notifications.json";
+pub(crate) const STATE_PATH: &str = "/tmp/md-notifications.json";
 
-fn write_state(active: &ActiveList) {
-    let Ok(guard) = active.lock() else { return };
-    let _ = std::fs::write(
-        STATE_PATH,
-        serde_json::to_string(&*guard).unwrap_or_else(|_| "[]".to_owned()),
-    );
+/// Lee las notificaciones activas desde `STATE_PATH`.
+pub(crate) fn read_active_popups() -> Vec<PopupNotification> {
+    let Ok(raw) = std::fs::read_to_string(STATE_PATH) else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<PopupNotification>>(&raw).unwrap_or_default()
 }
 
-/// Arranca el demonio: sirve DBus y lanza QuickShell.
+fn write_state(active: &ActiveList) {
+    let (json, has_items) = {
+        let Ok(guard) = active.lock() else { return };
+        (
+            serde_json::to_string(&*guard).unwrap_or_else(|_| "[]".to_owned()),
+            !guard.is_empty(),
+        )
+    };
+    let tmp = format!("{STATE_PATH}.tmp");
+    if std::fs::write(&tmp, &json).is_ok() {
+        if std::fs::rename(&tmp, STATE_PATH).is_err() {
+            let _ = std::fs::write(STATE_PATH, &json);
+        }
+    } else {
+        let _ = std::fs::write(STATE_PATH, &json);
+    }
+
+    std::thread::spawn(move || {
+        if has_items {
+            let _ = crate::ui_host::trigger_or_spawn("popups:sync", "popups");
+        } else {
+            crate::ui_host::send_if_running("popups:sync");
+        }
+    });
+}
+
+/// Arranca el demonio: sirve D-Bus y sincroniza popups con el demonio GPUI.
 pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let active: ActiveList = Arc::new(Mutex::new(Vec::new()));
     let expires: ExpiryList = Arc::new(Mutex::new(Vec::new()));
@@ -77,18 +92,6 @@ pub fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let _connection = build_connection(&state)?;
 
     truncate_history(HISTORY_KEEP);
-
-    // Lanza QuickShell residente.
-    let _ = std::process::Command::new("qs")
-        .arg("-p")
-        .arg(format!(
-            "{}/.local/bin/MinimalistDots_Rs/quickshell/Notifications.qml",
-            std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_owned())
-        ))
-        .env("MD_NOTIFICATIONS_STATE", STATE_PATH)
-        .env("QML_XHR_ALLOW_FILE_READ", "1")
-        .spawn();
-
     write_state(&active);
 
     // Hilo de expiración.
@@ -200,7 +203,7 @@ impl NotificationsIface {
         let progress = progress_from_hints(&hints);
         let timeout = timeout_for(urgency, expire_timeout, self.default_timeout);
 
-        let item = ActiveNotification {
+        let item = PopupNotification {
             id,
             app: app_name,
             summary,

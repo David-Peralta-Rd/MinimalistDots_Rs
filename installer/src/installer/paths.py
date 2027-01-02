@@ -34,10 +34,6 @@ class Paths:
     def ai_src(self) -> Path:
         return self.repo / "dotfiles" / "ai"
 
-    @property
-    def quickshell(self) -> Path:
-        return self.repo / "dotfiles" / "quickshell"
-
     # --- En el sistema del usuario ---
     @property
     def config(self) -> Path:

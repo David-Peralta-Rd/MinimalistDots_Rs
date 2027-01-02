@@ -14,8 +14,8 @@ use gpui::{
     point, px, size,
 };
 use md_core::{
-    ListViewport, Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications,
-    format_timestamp,
+    ListViewport, Notification, NotifyFilter, NotifyMetrics, PopupMetrics, PopupNotification,
+    Urgency, filter_notifications, format_timestamp,
 };
 
 use crate::gpui_theme::GpuiTheme;
@@ -127,6 +127,11 @@ fn close(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let _: () = proxy.call("CloseNotification", &(id,))?;
     Ok(())
+}
+
+/// Cierra una notificación activa por id (usado por los toasts en GPUI).
+pub(crate) fn close_by_id(id: u32) -> Result<(), Box<dyn std::error::Error>> {
+    close(id)
 }
 
 /// Borra el historial y avisa.
@@ -938,5 +943,274 @@ impl Render for NotifyHistoryView {
             .border_1()
             .border_color(t.outer_border)
             .child(inner_card)
+    }
+}
+
+/// Abre la ventana superior derecha de notificaciones flotantes (toasts) en GPUI.
+pub(crate) async fn open_popups_window(
+    cx: &mut AsyncApp,
+    state: &HostState,
+    items: Vec<PopupNotification>,
+) -> Option<WindowHandle<NotifyPopupsView>> {
+    if items.is_empty() {
+        return None;
+    }
+
+    let monitor = ui_host::focused_monitor_geometry();
+    let (display_id, screen_w, screen_h) =
+        cx.update(|cx| ui_host::resolve_target_display(cx, monitor));
+    let metrics = PopupMetrics::from_screen(screen_w, screen_h);
+    let stack_h = metrics.stack_height(&items);
+    let theme = state.theme;
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(metrics.window_width), px(stack_h)),
+        })),
+        titlebar: None,
+        focus: false,
+        show: true,
+        display_id,
+        app_id: Some("md.notifications".to_owned()),
+        window_background: WindowBackgroundAppearance::Transparent,
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: "md.notifications".to_owned(),
+            layer: Layer::Overlay,
+            anchor: Anchor::TOP | Anchor::RIGHT,
+            exclusive_zone: Some(px(0.0)),
+            exclusive_edge: None,
+            margin: Some((
+                px(metrics.top_margin),
+                px(metrics.right_margin),
+                px(0.0),
+                px(0.0),
+            )),
+            keyboard_interactivity: KeyboardInteractivity::None,
+        }),
+        ..Default::default()
+    };
+
+    let task = cx.update(|cx| {
+        cx.open_window(options, move |_window, cx| {
+            cx.new(|_cx| NotifyPopupsView::new(items, theme, metrics))
+        })
+    });
+
+    task.await.ok()
+}
+
+/// Pila transparente de notificaciones flotantes (toasts) en la esquina superior derecha.
+pub(crate) struct NotifyPopupsView {
+    items: Vec<PopupNotification>,
+    theme: GpuiTheme,
+    metrics: PopupMetrics,
+}
+
+impl NotifyPopupsView {
+    fn new(items: Vec<PopupNotification>, theme: GpuiTheme, metrics: PopupMetrics) -> Self {
+        Self {
+            items,
+            theme,
+            metrics,
+        }
+    }
+
+    /// Actualiza las notificaciones visibles y redimensiona la superficie LayerShell.
+    pub(crate) fn sync_items(
+        &mut self,
+        items: Vec<PopupNotification>,
+        theme: GpuiTheme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if items.is_empty() {
+            self.items.clear();
+            window.remove_window();
+            return;
+        }
+        self.items = items;
+        self.theme = theme;
+        let next_h = self.metrics.stack_height(&self.items);
+        window.resize(size(px(self.metrics.window_width), px(next_h)));
+        cx.notify();
+    }
+
+    fn dismiss_id(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.items.retain(|n| n.id != id);
+        std::thread::spawn(move || {
+            let _ = close_by_id(id as u32);
+        });
+        if self.items.is_empty() {
+            window.remove_window();
+        } else {
+            let next_h = self.metrics.stack_height(&self.items);
+            window.resize(size(px(self.metrics.window_width), px(next_h)));
+            cx.notify();
+        }
+    }
+}
+
+impl Render for NotifyPopupsView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.metrics;
+        let t = self.theme;
+
+        let mut stack = div().flex().flex_col().w_full().gap(px(m.toast_gap));
+
+        for n in &self.items {
+            let id = n.id;
+            let critical = n.is_critical();
+            let low = n.urgency == "low";
+            let accent_border = if critical {
+                t.danger_border
+            } else {
+                t.inner_border
+            };
+            let outer_border = t.outer_border;
+            let dot_color = if critical {
+                t.danger_text
+            } else if low {
+                t.subtext
+            } else {
+                t.visual_badge_text
+            };
+            let app_color = dot_color;
+
+            let mut body_col = div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .gap(px(m.content_gap))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .w_full()
+                        .min_w_0()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .w(px(m.dot_size))
+                                .h(px(m.dot_size))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(dot_color),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_size(px(m.font_size_app))
+                                .line_height(px(m.line_height_app))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(app_color)
+                                .truncate()
+                                .child(n.app.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_size(px(m.font_size_summary))
+                        .line_height(px(m.line_height_summary))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.text)
+                        .child(n.summary.clone()),
+                );
+
+            if !n.body.is_empty() {
+                body_col = body_col.child(
+                    div()
+                        .w_full()
+                        .min_w_0()
+                        .text_size(px(m.font_size_body))
+                        .line_height(px(m.line_height_body))
+                        .text_color(t.subtext)
+                        .child(n.body.clone()),
+                );
+            }
+
+            if n.progress >= 0 {
+                let pct = n.progress.clamp(0, 100) as f32 / 100.0;
+                let fill_w = (m.content_width * pct).round();
+                body_col = body_col.child(
+                    div()
+                        .w(px(m.content_width))
+                        .h(px(m.progress_height))
+                        .rounded(px(2.0))
+                        .bg(t.slot_idle_bg)
+                        .overflow_hidden()
+                        .child(div().w(px(fill_w)).h_full().rounded(px(2.0)).bg(dot_color)),
+                );
+            }
+
+            let close_btn = div()
+                .id(("popup-close", id))
+                .absolute()
+                .top(px(m.close_inset))
+                .right(px(m.close_inset))
+                .flex()
+                .items_center()
+                .justify_center()
+                .w(px(m.close_btn_size))
+                .h(px(m.close_btn_size))
+                .rounded(px(m.radius_badge))
+                .border_1()
+                .bg(t.slot_idle_bg)
+                .border_color(t.slot_idle_border)
+                .text_size(px(m.font_size_close))
+                .text_color(t.subtext)
+                .hover(move |s| {
+                    s.bg(t.danger_hover_bg)
+                        .border_color(t.danger_border)
+                        .text_color(t.danger_text)
+                })
+                .on_click(cx.listener(move |view, _ev, window, cx| {
+                    view.dismiss_id(id, window, cx);
+                }))
+                .child("✕");
+
+            let inner = div()
+                .relative()
+                .flex()
+                .flex_col()
+                .w_full()
+                .min_w_0()
+                .pt(px(m.inner_pad))
+                .pb(px(m.inner_pad))
+                .pl(px(m.inner_pad))
+                .pr(px(m.content_right_pad))
+                .rounded(px(m.radius_inner))
+                .bg(t.inner_bg)
+                .border_1()
+                .border_color(accent_border)
+                .child(body_col)
+                .child(close_btn);
+
+            let toast = div()
+                .id(("popup-card", id))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |view, _ev, window, cx| {
+                        view.dismiss_id(id, window, cx);
+                    }),
+                )
+                .w_full()
+                .flex_shrink_0()
+                .p(px(m.frame_gap))
+                .rounded(px(m.radius_outer))
+                .bg(t.outer_bg)
+                .border_1()
+                .border_color(outer_border)
+                .child(inner);
+
+            stack = stack.child(toast);
+        }
+
+        stack
     }
 }
