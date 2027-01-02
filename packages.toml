@@ -6,9 +6,10 @@
 #   obligatorio : true si es imprescindible para un escritorio mínimo
 #                 (perfil mínimo futuro; la v1 instala todos los grupos)
 #
-# Nota: la UI ahora es QuickShell (QML). Se mantienen `quickshell` y las
-# dependencias Qt6 necesarias. Los duplicados entre grupos (git, jq, libnotify,
-# slurp…) son intencionales (cada grupo es autocontenido) y se deduplican al instalar.
+# Nota: la UI nativa es GPUI (Rust + Wayland layer-shell) dentro de `md`.
+# Se mantiene `qt6-declarative` en `sddm_theme` porque el tema de SDDM lo usa.
+# Los duplicados entre grupos (git, jq, libnotify, slurp…) son intencionales
+# (cada grupo es autocontenido) y se deduplican al instalar.
 
 [[grupo]]
 nombre = "zsh"
@@ -20,7 +21,7 @@ paquetes = ["zsh", "git", "zsh-completions", "zsh-autocomplete", "zsh-autosugges
 nombre = "core"
 origen = "repo"
 obligatorio = true
-paquetes = ["extra/mpv", "git", "sddm", "qt6ct", "flatpak", "udisks2", "cliphist", "hypridle", "hyprland", "hyprlock", "hyprpaper", "reflector", "fastfetch", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "quickshell", "qt6-declarative"]
+paquetes = ["extra/mpv", "git", "sddm", "qt6ct", "flatpak", "udisks2", "cliphist", "hypridle", "hyprland", "hyprlock", "hyprpaper", "reflector", "fastfetch", "hyprpolkitagent", "xdg-desktop-portal-hyprland"]
 
 [[grupo]]
 nombre = "apps"
