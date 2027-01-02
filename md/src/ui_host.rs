@@ -1,11 +1,13 @@
 //! Servicio residente unificado en GPUI para las interfaces nativas de `md`.
 //!
-//! Mantiene un único proceso y contexto Wayland/GPU para:
-//! - `launcher` (`Super + A`) — superior centrado
-//! - `process` (`Super + G`) — inferior sobre Ironbar
-//! - `notify` (`Super + N`) — lateral derecho
-//! - `clip` (`Super + V`) — inferior sobre Ironbar
-//! - `ai` (`Super + Alt + Shift + L`) — lateral izquierdo
+//! Mantiene un único proceso y contexto Wayland/GPU (`LayerShell`) para:
+//! - Paneles activos (uno a la vez): `launcher`, `process`, `notify`, `clip`,
+//!   `ai`, `aicode`, `wallpaper`, `binds`, `language`, `menu`, `welcome`,
+//!   `emoji` y `volume`.
+//! - Ranuras persistentes independientes: `osd` (píldora de audio/micrófono),
+//!   `popups` (toasts de notificaciones en vivo), `clock` (reloj `Layer::Bottom`),
+//!   `pomodoro` (compacto sobre Ironbar o descanso centrado) y el temporizador
+//!   de rotación aleatoria de fondos.
 //!
 //! Controlado mediante `$XDG_RUNTIME_DIR/md-ui.sock`.
 
@@ -15,16 +17,19 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use gpui::{App, AsyncApp, DisplayId, QuitMode, WindowHandle};
-use md_core::{IconIndex, LauncherItem, build_launcher_items, discover_desktop_entries};
+use md_core::{
+    IconIndex, LauncherItem, Pomodoro, TickEvent, build_launcher_items, discover_desktop_entries,
+};
 
 use crate::ai_code_view::{self, AiCodeView};
 use crate::ai_view::{self, AiView};
 use crate::binds::{self, BindsView};
 use crate::clip::{self, ClipView};
+use crate::clock::{self, ClockView};
 use crate::emoji::{self, EmojiView};
 use crate::gpui_theme::GpuiTheme;
 use crate::i18n::Texts;
@@ -32,6 +37,7 @@ use crate::language::{self, LanguageView};
 use crate::launcher::{self, LauncherView};
 use crate::menu::{self, MenuView};
 use crate::notify::{self, NotifyHistoryView, NotifyPopupsView};
+use crate::pomodoro::{self, PomodoroView};
 use crate::process::{self, ProcessView};
 use crate::util;
 use crate::volume::{self, AudioChannel, OsdView, VolumePanelView};
@@ -104,6 +110,17 @@ enum DaemonCmd {
     Close(Panel),
     ShowOsd(AudioChannel),
     SyncPopups,
+    ToggleClock,
+    OpenClock,
+    CloseClock,
+    StartPomodoro {
+        focus: u32,
+        brk: u32,
+        sessions: u32,
+    },
+    StopPomodoro,
+    SyncPomodoro,
+    PomodoroStatus(async_channel::Sender<String>),
     Menu {
         req_path: PathBuf,
         reply: async_channel::Sender<String>,
@@ -245,6 +262,16 @@ pub(crate) fn send_if_running(cmd: &str) {
     }
 }
 
+/// Consulta una respuesta síncrona al demonio solo si ya está activo.
+pub(crate) fn query_if_running(cmd: &str) -> Option<String> {
+    let sock = socket_path();
+    if is_current_daemon(&sock) {
+        send_command(&sock, cmd).ok()
+    } else {
+        None
+    }
+}
+
 /// Garantiza que el demonio residente GPUI actual esté vivo y devuelve la ruta del socket.
 pub fn ensure_daemon_running() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let sock = socket_path();
@@ -286,38 +313,70 @@ pub fn request_menu(req_path: &Path) -> Result<String, Box<dyn std::error::Error
     Ok(reply.trim().to_owned())
 }
 
+fn forward_initial_panel(sock: &Path, initial_panel: Option<&str>) {
+    let Some(panel) = initial_panel else {
+        return;
+    };
+    let cmd = if let Some(rest) = panel.strip_prefix("pomodoro:") {
+        format!("pomodoro:start:{rest}")
+    } else {
+        match panel {
+            "osd:sink" => "osd:sink".to_owned(),
+            "osd:mic" => "osd:mic".to_owned(),
+            "popups" => "popups:sync".to_owned(),
+            "clock" => "clock:open".to_owned(),
+            _ => match Panel::from_name(panel) {
+                Some(Panel::Process) => "process:open".to_owned(),
+                Some(Panel::Notify) => "notify:open".to_owned(),
+                Some(Panel::Clip) => "clip:open".to_owned(),
+                Some(Panel::Ai) => "ai:open".to_owned(),
+                Some(Panel::Wallpaper) => "wallpaper:open".to_owned(),
+                Some(Panel::Binds) => "binds:open".to_owned(),
+                Some(Panel::Language) => "language:open".to_owned(),
+                Some(Panel::AiCode("ide")) => "aicode:open:ide".to_owned(),
+                Some(Panel::AiCode(_)) => "aicode:open:antigravity".to_owned(),
+                Some(Panel::Welcome) => "welcome:open".to_owned(),
+                Some(Panel::Emoji) => "emoji:open".to_owned(),
+                Some(Panel::Volume) => "volume:open".to_owned(),
+                _ => "launcher:open".to_owned(),
+            },
+        }
+    };
+    let _ = send_command(sock, &cmd);
+}
+
 /// Ejecuta el bucle residente único de GPUI.
 pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
     let sock = socket_path();
-    if is_current_daemon(&sock) {
-        if let Some(panel) = initial_panel {
-            let cmd = match panel {
-                "osd:sink" => "osd:sink",
-                "osd:mic" => "osd:mic",
-                "popups" => "popups:sync",
-                _ => match Panel::from_name(panel) {
-                    Some(Panel::Process) => "process:open",
-                    Some(Panel::Notify) => "notify:open",
-                    Some(Panel::Clip) => "clip:open",
-                    Some(Panel::Ai) => "ai:open",
-                    Some(Panel::Wallpaper) => "wallpaper:open",
-                    Some(Panel::Binds) => "binds:open",
-                    Some(Panel::Language) => "language:open",
-                    Some(Panel::AiCode("ide")) => "aicode:open:ide",
-                    Some(Panel::AiCode(_)) => "aicode:open:antigravity",
-                    Some(Panel::Welcome) => "welcome:open",
-                    Some(Panel::Emoji) => "emoji:open",
-                    Some(Panel::Volume) => "volume:open",
-                    _ => "launcher:open",
-                },
-            };
-            let _ = send_command(&sock, cmd);
+    if let Some(parent) = sock.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+
+    let listener = match UnixListener::bind(&sock) {
+        Ok(listener) => listener,
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+            if is_current_daemon(&sock) {
+                forward_initial_panel(&sock, initial_panel);
+                return Ok(());
+            }
+            if send_command(&sock, "ping").is_ok() {
+                stop_stale_daemon(&sock);
+            }
+            let _ = fs::remove_file(&sock);
+            match UnixListener::bind(&sock) {
+                Ok(listener) => listener,
+                Err(retry_err)
+                    if retry_err.kind() == std::io::ErrorKind::AddrInUse
+                        && is_current_daemon(&sock) =>
+                {
+                    forward_initial_panel(&sock, initial_panel);
+                    return Ok(());
+                }
+                Err(retry_err) => return Err(retry_err.into()),
+            }
         }
-        return Ok(());
-    }
-    if send_command(&sock, "ping").is_ok() {
-        stop_stale_daemon(&sock);
-    }
+        Err(err) => return Err(err.into()),
+    };
 
     // Cierra limpiamente el socket legado del antiguo demonio solo-launcher.
     let legacy_sock = legacy_launcher_socket_path();
@@ -326,15 +385,10 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
         let _ = fs::remove_file(&legacy_sock);
     }
 
-    if let Some(parent) = sock.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::remove_file(&sock);
-
     let exe_fp = current_exe_fingerprint().unwrap_or_default();
-    let listener = UnixListener::bind(&sock)?;
     let sock_id = file_inode_id(&sock);
     let (tx, rx) = async_channel::bounded::<DaemonCmd>(32);
+    let tx_tick = tx.clone();
 
     let sock_for_thread = sock.clone();
     std::thread::spawn(move || {
@@ -364,6 +418,19 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                 let _ = stream.write_all(b"ok\n");
                 let _ = stream.flush();
                 break;
+            }
+            if cmd == "pomodoro:status" {
+                let (reply_tx, reply_rx) = async_channel::bounded::<String>(1);
+                let reply = if tx.try_send(DaemonCmd::PomodoroStatus(reply_tx)).is_ok() {
+                    reply_rx
+                        .recv_blocking()
+                        .unwrap_or_else(|_| "idle".to_owned())
+                } else {
+                    "idle".to_owned()
+                };
+                let _ = stream.write_all(format!("{reply}\n").as_bytes());
+                let _ = stream.flush();
+                continue;
             }
             if let Some(path_str) = cmd.strip_prefix("menu:") {
                 let (reply_tx, reply_rx) = async_channel::bounded::<String>(1);
@@ -407,6 +474,10 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
         _ => None,
     };
     let initial_sync_popups = initial_panel == Some("popups");
+    let initial_open_clock = initial_panel == Some("clock");
+    let initial_pomodoro = initial_panel
+        .and_then(|p| p.strip_prefix("pomodoro:"))
+        .and_then(parse_pomodoro_triple);
     let initial_panel_parsed = initial_panel.and_then(Panel::from_name);
     let initial_state = HostState::load();
 
@@ -425,11 +496,32 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                 let mut active: Option<ActiveWindow> = None;
                 let mut osd: Option<WindowHandle<OsdView>> = None;
                 let mut popups: Option<WindowHandle<NotifyPopupsView>> = None;
+                let mut clock: Option<WindowHandle<ClockView>> = None;
+                let mut pomodoro_state: Option<Arc<Mutex<Pomodoro>>> = None;
+                let mut pomodoro_win: Option<WindowHandle<PomodoroView>> = None;
+                let mut pomodoro_big = false;
+                let pomodoro_gen = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
                 if let Some(channel) = initial_osd_channel {
                     osd = volume::open_osd_window(cx, &state, channel).await;
                 } else if initial_sync_popups {
                     sync_popups(cx, &mut state, &active, &mut popups).await;
+                } else if initial_open_clock {
+                    clock = clock::open_window(cx, &state).await;
+                } else if let Some((focus, brk, sessions)) = initial_pomodoro {
+                    start_pomodoro(
+                        focus,
+                        brk,
+                        sessions,
+                        cx,
+                        &mut state,
+                        &tx_tick,
+                        &pomodoro_gen,
+                        &mut pomodoro_state,
+                        &mut pomodoro_win,
+                        &mut pomodoro_big,
+                    )
+                    .await;
                 } else if let Some(panel) = initial_panel_parsed {
                     open_panel(panel, cx, &mut state, &mut active, &mut osd, &mut popups).await;
                 }
@@ -490,6 +582,77 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                         DaemonCmd::SyncPopups => {
                             sync_popups(cx, &mut state, &active, &mut popups).await;
                         }
+                        DaemonCmd::ToggleClock => {
+                            if clock.as_ref().is_some_and(|h| is_handle_open(cx, *h)) {
+                                close_clock(cx, &mut clock);
+                            } else {
+                                state.refresh_if_changed();
+                                clock = clock::open_window(cx, &state).await;
+                            }
+                        }
+                        DaemonCmd::OpenClock => {
+                            if !clock.as_ref().is_some_and(|h| is_handle_open(cx, *h)) {
+                                state.refresh_if_changed();
+                                clock = clock::open_window(cx, &state).await;
+                            }
+                        }
+                        DaemonCmd::CloseClock => {
+                            close_clock(cx, &mut clock);
+                        }
+                        DaemonCmd::StartPomodoro {
+                            focus,
+                            brk,
+                            sessions,
+                        } => {
+                            start_pomodoro(
+                                focus,
+                                brk,
+                                sessions,
+                                cx,
+                                &mut state,
+                                &tx_tick,
+                                &pomodoro_gen,
+                                &mut pomodoro_state,
+                                &mut pomodoro_win,
+                                &mut pomodoro_big,
+                            )
+                            .await;
+                        }
+                        DaemonCmd::StopPomodoro => {
+                            pomodoro_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            pomodoro_state = None;
+                            close_pomodoro(cx, &mut pomodoro_win);
+                        }
+                        DaemonCmd::SyncPomodoro => {
+                            if let Some(shared) = pomodoro_state.clone() {
+                                let want_big =
+                                    shared.lock().map(|p| p.is_big_break()).unwrap_or(false);
+                                if want_big == pomodoro_big
+                                    && let Some(h) = pomodoro_win.as_ref()
+                                    && is_handle_open(cx, *h)
+                                {
+                                    let _ = h.update(cx, |view, _win, cx| {
+                                        view.notify_refresh(cx);
+                                    });
+                                } else {
+                                    close_pomodoro(cx, &mut pomodoro_win);
+                                    state.refresh_if_changed();
+                                    pomodoro_big = want_big;
+                                    pomodoro_win =
+                                        pomodoro::open_window(cx, &state, shared, want_big).await;
+                                }
+                            } else {
+                                close_pomodoro(cx, &mut pomodoro_win);
+                            }
+                        }
+                        DaemonCmd::PomodoroStatus(reply) => {
+                            let status = if pomodoro_state.is_some() {
+                                "running"
+                            } else {
+                                "idle"
+                            };
+                            let _ = reply.try_send(status.to_owned());
+                        }
                         DaemonCmd::Menu { req_path, reply } => {
                             close_active(cx, &mut active);
                             state.refresh_if_changed();
@@ -503,9 +666,12 @@ pub fn run_daemon(initial_panel: Option<&str>) -> Result<(), Box<dyn std::error:
                             close_popups(cx, &mut popups);
                         }
                         DaemonCmd::Quit => {
+                            pomodoro_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                             close_active(cx, &mut active);
                             close_osd(cx, &mut osd);
                             close_popups(cx, &mut popups);
+                            close_clock(cx, &mut clock);
+                            close_pomodoro(cx, &mut pomodoro_win);
                             cx.update(|cx| cx.quit());
                             break;
                         }
@@ -535,7 +701,20 @@ fn parse_daemon_cmd(cmd: &str) -> Option<DaemonCmd> {
         "osd:sink" => return Some(DaemonCmd::ShowOsd(AudioChannel::Sink)),
         "osd:mic" => return Some(DaemonCmd::ShowOsd(AudioChannel::Source)),
         "popups:sync" => return Some(DaemonCmd::SyncPopups),
+        "clock:toggle" => return Some(DaemonCmd::ToggleClock),
+        "clock:open" => return Some(DaemonCmd::OpenClock),
+        "clock:close" => return Some(DaemonCmd::CloseClock),
+        "pomodoro:stop" => return Some(DaemonCmd::StopPomodoro),
+        "pomodoro:sync" => return Some(DaemonCmd::SyncPomodoro),
         _ => {}
+    }
+    if let Some(rest) = cmd.strip_prefix("pomodoro:start:") {
+        let (focus, brk, sessions) = parse_pomodoro_triple(rest)?;
+        return Some(DaemonCmd::StartPomodoro {
+            focus,
+            brk,
+            sessions,
+        });
     }
     let (panel_str, action) = cmd.split_once(':')?;
     let panel = Panel::from_name(panel_str)?;
@@ -606,6 +785,103 @@ fn close_popups(cx: &mut AsyncApp, popups: &mut Option<WindowHandle<NotifyPopups
     if let Some(h) = popups.take() {
         let _ = h.update(cx, |_, window, _| window.remove_window());
     }
+}
+
+fn close_clock(cx: &mut AsyncApp, clock: &mut Option<WindowHandle<ClockView>>) {
+    if let Some(h) = clock.take() {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+fn close_pomodoro(cx: &mut AsyncApp, win: &mut Option<WindowHandle<PomodoroView>>) {
+    if let Some(h) = win.take() {
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+fn parse_pomodoro_triple(raw: &str) -> Option<(u32, u32, u32)> {
+    let mut parts = raw.split(':');
+    let focus: u32 = parts.next()?.parse().ok()?;
+    let brk: u32 = parts.next()?.parse().ok()?;
+    let sessions: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || focus == 0 || brk == 0 || sessions == 0 {
+        return None;
+    }
+    Some((focus, brk, sessions))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn start_pomodoro(
+    focus: u32,
+    brk: u32,
+    sessions: u32,
+    cx: &mut AsyncApp,
+    state: &mut HostState,
+    tx: &async_channel::Sender<DaemonCmd>,
+    generation: &Arc<std::sync::atomic::AtomicU64>,
+    pomodoro_state: &mut Option<Arc<Mutex<Pomodoro>>>,
+    pomodoro_win: &mut Option<WindowHandle<PomodoroView>>,
+    pomodoro_big: &mut bool,
+) {
+    let Ok(model) = Pomodoro::new(focus, brk, sessions) else {
+        return;
+    };
+    let my_gen = generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    let shared = Arc::new(Mutex::new(model));
+    *pomodoro_state = Some(shared.clone());
+    close_pomodoro(cx, pomodoro_win);
+    state.refresh_if_changed();
+    *pomodoro_big = false;
+    *pomodoro_win = pomodoro::open_window(cx, state, shared.clone(), false).await;
+
+    let tx_loop = tx.clone();
+    let gen_loop = generation.clone();
+    let texts = state.texts.clone();
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            if gen_loop.load(std::sync::atomic::Ordering::SeqCst) != my_gen {
+                break;
+            }
+            let event = {
+                let Ok(mut p) = shared.lock() else {
+                    break;
+                };
+                p.tick()
+            };
+            match event {
+                TickEvent::Ticking => {
+                    let _ = tx_loop.try_send(DaemonCmd::SyncPomodoro);
+                }
+                TickEvent::BreakStarted { .. } => {
+                    pomodoro::spawn_sound_detached();
+                    let body = texts.t("escritorio.pomodoro_descansar");
+                    std::thread::spawn(move || {
+                        util::notify_send("Pomodoro", 4000, &body, "");
+                    });
+                    let _ = tx_loop.try_send(DaemonCmd::SyncPomodoro);
+                }
+                TickEvent::FocusStarted { .. } => {
+                    pomodoro::spawn_sound_detached();
+                    let body = texts.t("escritorio.pomodoro_a_concentrarse");
+                    std::thread::spawn(move || {
+                        util::notify_send("Pomodoro", 4000, &body, "");
+                    });
+                    let _ = tx_loop.try_send(DaemonCmd::SyncPomodoro);
+                }
+                TickEvent::Finished { .. } => {
+                    pomodoro::spawn_sound_detached();
+                    let body = texts.t("escritorio.pomodoro_completado");
+                    std::thread::spawn(move || {
+                        util::notify_send("Pomodoro", 4000, &body, "");
+                    });
+                    let _ = tx_loop.try_send(DaemonCmd::StopPomodoro);
+                    break;
+                }
+            }
+        }
+    })
+    .detach();
 }
 
 async fn sync_popups(
@@ -991,6 +1267,34 @@ mod tests {
         assert!(matches!(
             parse_daemon_cmd("popups:sync"),
             Some(DaemonCmd::SyncPopups)
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("clock:toggle"),
+            Some(DaemonCmd::ToggleClock)
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("clock:open"),
+            Some(DaemonCmd::OpenClock)
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("clock:close"),
+            Some(DaemonCmd::CloseClock)
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("pomodoro:start:1500:300:4"),
+            Some(DaemonCmd::StartPomodoro {
+                focus: 1500,
+                brk: 300,
+                sessions: 4
+            })
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("pomodoro:stop"),
+            Some(DaemonCmd::StopPomodoro)
+        ));
+        assert!(matches!(
+            parse_daemon_cmd("pomodoro:sync"),
+            Some(DaemonCmd::SyncPomodoro)
         ));
         assert!(matches!(
             parse_daemon_cmd("toggle"),

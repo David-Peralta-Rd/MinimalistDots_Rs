@@ -18,7 +18,6 @@ mod notifd;
 mod notify;
 mod pomodoro;
 mod process;
-mod quickshell;
 mod record;
 mod shot;
 mod ui_host;
@@ -50,7 +49,7 @@ enum Command {
         #[arg(long)]
         open: bool,
 
-        /// Panel inicial a abrir al iniciar el servicio (`launcher` o `process`).
+        /// Panel inicial a abrir al iniciar el servicio residente (p. ej. `launcher`, `process`, `clock`).
         #[arg(long, value_name = "PANEL")]
         panel: Option<String>,
     },

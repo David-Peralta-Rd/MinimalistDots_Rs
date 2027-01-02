@@ -1,8 +1,8 @@
 //! Subcomando `ai`: IA local — menú de modelos y servidores `llama-server`.
 //!
-//! Reemplaza a `llm_menu.sh` + el menú Quickshell. La lógica pura (catálogo de
-//! modelos, nombres amigables, `models.env`) vive en `md_core::ai`; aquí se
-//! orquesta: menús (`md_ui`), descargas (curl/aria2), procesos (`llama-server`
+//! La lógica pura (catálogo de modelos, nombres amigables, `models.env`, métricas)
+//! vive en `md_core::ai`; aquí se orquesta la interfaz GPUI (`ai_view`,
+//! `ai_code_view`), descargas (`curl`/`aria2c`), procesos (`llama-server`
 //! desacoplado con `setsid`), RAM y diagnóstico.
 //!
 //! Modelo de procesos (igual que el script original):
