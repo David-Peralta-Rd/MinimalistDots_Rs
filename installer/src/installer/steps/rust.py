@@ -2,12 +2,59 @@
 
 import os
 import shutil
+import socket
 import subprocess
+import time
 from pathlib import Path
 
 from installer.context import Context
 
 ORDER = 49
+
+
+def _ui_socket_path() -> Path:
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if runtime:
+        return Path(runtime) / "md-ui.sock"
+    user = os.environ.get("USER", "user")
+    return Path(f"/tmp/md-ui-{user}.sock")  # noqa: S108
+
+
+def _send_daemon_cmd(sock_path: Path, cmd: str) -> bool:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(0.3)
+            client.connect(str(sock_path))
+            client.sendall(f"{cmd}\n".encode())
+            client.recv(64)
+        return True
+    except OSError:
+        return False
+
+
+def restart_ui_daemon(dest: Path) -> bool:
+    """Detiene el demonio GPUI antiguo si está vivo y lo relanza con el nuevo binario."""
+    sock = _ui_socket_path()
+    if not _send_daemon_cmd(sock, "quit"):
+        return False
+
+    for _ in range(20):
+        if not sock.exists():
+            break
+        time.sleep(0.05)
+    time.sleep(0.2)
+
+    if os.environ.get("WAYLAND_DISPLAY") and dest.is_file():
+        subprocess.Popen(  # noqa: S603
+            [str(dest), "launcher", "--daemon"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+
+    print("  demonio GPUI reiniciado con el nuevo binario")
+    return True
 
 
 def run(ctx: Context) -> None:
@@ -16,7 +63,8 @@ def run(ctx: Context) -> None:
         print("  sin código Rust en el repo; se omite.")
         return
 
-    if shutil.which("cargo") is None:
+    cargo_bin = shutil.which("cargo")
+    if cargo_bin is None:
         print("  cargo no disponible; instala Rust (rustup) y compila manualmente.")
         return
 
@@ -43,8 +91,8 @@ def run(ctx: Context) -> None:
 
     if needs_build:
         print("  compilando `md` (cargo build --release -p md)...")
-        subprocess.run(
-            ["cargo", "build", "--release", "-p", "md"],
+        subprocess.run(  # noqa: S603
+            [cargo_bin, "build", "--release", "-p", "md"],
             cwd=repo,
             check=True,
         )
@@ -57,6 +105,7 @@ def run(ctx: Context) -> None:
         shutil.copy2(src, tmp)
         os.replace(tmp, dest)
         print(f"  `md` instalado en {dest}")
+        restart_ui_daemon(dest)
     else:
         print("  aviso: no se generó el binario `md`.")
 
