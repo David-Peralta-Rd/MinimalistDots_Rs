@@ -1,15 +1,26 @@
-//! Subcomando `notify`: servidor de notificaciones, historial y control.
-//!
-//! Reemplaza a `notifications_menu.sh` (historial/dnd/dismiss/clear) y a
-//! `notifd.qml` (el servidor residente, en `notifd.rs`).
+//! Subcomando `notify`: servidor de notificaciones, control y centro lateral
+//! derecho nativo en GPUI (`Super + N`).
+
+use std::fs;
+use std::time::{Duration, Instant, SystemTime};
 
 use clap::Subcommand;
+use gpui::{
+    AppContext, AsyncApp, Bounds, Context, FocusHandle, FontWeight, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollDelta, ScrollEvent,
+    StatefulInteractiveElement, Styled, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowHandle, WindowKind, WindowOptions, div,
+    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
+    point, px, size,
+};
+use md_core::{
+    Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications, format_timestamp,
+    visible_row_range,
+};
 
-use md_core::{MenuEntry, Notification};
-
-use crate::menu::{MenuResult, run_entries};
-
+use crate::gpui_theme::GpuiTheme;
 use crate::i18n::Texts;
+use crate::ui_host::{self, HostState};
 
 /// Acciones del subcomando `notify`.
 #[derive(Debug, Clone, Subcommand)]
@@ -17,7 +28,7 @@ pub enum NotifyCommand {
     /// Servidor residente de notificaciones (lo arranca Hyprland al iniciar).
     Serve,
 
-    /// Historial de notificaciones (elegir copia, no-molestar, borrar).
+    /// Historial de notificaciones (ventana lateral derecha en GPUI).
     History,
 
     /// Activa o desactiva el modo "no molestar".
@@ -40,7 +51,7 @@ pub enum NotifyCommand {
 pub fn run(command: NotifyCommand) -> Result<(), Box<dyn std::error::Error>> {
     match command {
         NotifyCommand::Serve => crate::notifd::serve(),
-        NotifyCommand::History => history(),
+        NotifyCommand::History => ui_host::trigger_or_spawn("notify:toggle", "notify"),
         NotifyCommand::Dnd => dnd(),
         NotifyCommand::Dismiss => dismiss(),
         NotifyCommand::Close { id } => close(id),
@@ -74,7 +85,6 @@ fn dnd() -> Result<(), Box<dyn std::error::Error>> {
     let texts = Texts::load();
     let result: String = control_call("ToggleDnd")?;
     if result == "on" {
-        // Crítica: se muestra aunque el modo no-molestar quede activo.
         let summary = texts.t("escritorio.no_molestar_activado");
         let body = texts.t("escritorio.no_molestar_activado_cuerpo");
         let _ = std::process::Command::new("notify-send")
@@ -139,13 +149,11 @@ fn status() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Lee el historial (orden del archivo: más antigua primero), ignorando líneas
-/// dañadas.
 fn read_history() -> Vec<Notification> {
     let Some(path) = crate::notifd::history_path() else {
         return Vec::new();
     };
-    let Ok(content) = std::fs::read_to_string(&path) else {
+    let Ok(content) = fs::read_to_string(&path) else {
         return Vec::new();
     };
     content
@@ -154,68 +162,773 @@ fn read_history() -> Vec<Notification> {
         .collect()
 }
 
-/// Historial interactivo: elegir una entrada la copia; las dos primeras filas
-/// alternan "no molestar" y borran el historial.
-fn history() -> Result<(), Box<dyn std::error::Error>> {
-    let texts = Texts::load();
-    let notifications = read_history();
-    let offset = crate::util::utc_offset_seconds();
+fn history_mtime() -> Option<SystemTime> {
+    let path = crate::notifd::history_path()?;
+    fs::metadata(path)
+        .ok()
+        .and_then(|meta| meta.modified().ok())
+}
 
-    let dnd_label = if is_dnd() {
-        texts.t("escritorio.desactivar_no_molestar")
-    } else {
-        texts.t("escritorio.activar_no_molestar")
+/// Abre la ventana lateral derecha de notificaciones dentro del demonio GPUI.
+pub(crate) async fn open_window(
+    cx: &mut AsyncApp,
+    state: &HostState,
+) -> Option<WindowHandle<NotifyHistoryView>> {
+    let monitor = ui_host::focused_monitor_geometry();
+    let (display_id, screen_w, screen_h) =
+        cx.update(|cx| ui_host::resolve_target_display(cx, monitor));
+    let metrics = NotifyMetrics::from_screen(screen_w, screen_h);
+    let theme = state.theme;
+    let texts = state.texts.clone();
+
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(0.0), px(0.0)),
+            size: size(px(metrics.window_width), px(metrics.window_height)),
+        })),
+        titlebar: None,
+        focus: true,
+        show: true,
+        display_id,
+        app_id: Some("md.notify_history".to_owned()),
+        window_background: WindowBackgroundAppearance::Transparent,
+        kind: WindowKind::LayerShell(LayerShellOptions {
+            namespace: "md.notify_history".to_owned(),
+            layer: Layer::Overlay,
+            anchor: Anchor::RIGHT | Anchor::TOP,
+            exclusive_zone: None,
+            exclusive_edge: None,
+            margin: Some((
+                px(metrics.top_margin),
+                px(metrics.right_margin),
+                px(0.0),
+                px(0.0),
+            )),
+            keyboard_interactivity: KeyboardInteractivity::Exclusive,
+        }),
+        ..Default::default()
     };
 
-    let mut entries = vec![
-        MenuEntry::new(dnd_label),
-        MenuEntry::new(texts.t("escritorio.borrar_historial")),
-    ];
-    // Orden de visualización: más reciente primero. `order` mapea la posición del
-    // menú a su índice en el archivo (para copiar la entrada correcta).
-    let order: Vec<usize> = (0..notifications.len()).rev().collect();
-    for &file_index in &order {
-        let notification = &notifications[file_index];
-        let time_label = md_core::format_timestamp(notification.time, offset);
-        let label = md_core::format_menu_line(notification, file_index, &time_label, 220);
-        entries.push(MenuEntry::new(label));
+    let task = cx.update(|cx| {
+        cx.open_window(options, move |window, cx| {
+            cx.new(|cx| NotifyHistoryView::new(theme, metrics, texts, window, cx))
+        })
+    });
+
+    task.await.ok()
+}
+
+/// Ventana lateral derecha con historial de notificaciones, filtro, DND y borrado.
+pub(crate) struct NotifyHistoryView {
+    notifications: Vec<Notification>,
+    filtered: Vec<usize>,
+    filter: NotifyFilter,
+    query: String,
+    selected: usize,
+    dnd_active: bool,
+    utc_offset: i64,
+    last_mtime: Option<SystemTime>,
+    confirm_clear: Option<Instant>,
+    status_msg: Option<(String, bool, Instant)>,
+    theme: GpuiTheme,
+    metrics: NotifyMetrics,
+    texts: Texts,
+    focus_handle: FocusHandle,
+}
+
+impl NotifyHistoryView {
+    fn new(
+        theme: GpuiTheme,
+        metrics: NotifyMetrics,
+        texts: Texts,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus_handle = cx.focus_handle();
+        window.focus(&focus_handle, cx);
+
+        let notifications = read_history();
+        let filtered = filter_notifications(&notifications, NotifyFilter::All, "");
+        let utc_offset = crate::util::utc_offset_seconds();
+        let last_mtime = history_mtime();
+        let dnd_active = is_dnd();
+
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1200))
+                    .await;
+                let updated = this.update(cx, |view, cx| {
+                    view.poll_updates(cx);
+                });
+                if updated.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        Self {
+            notifications,
+            filtered,
+            filter: NotifyFilter::All,
+            query: String::new(),
+            selected: 0,
+            dnd_active,
+            utc_offset,
+            last_mtime,
+            confirm_clear: None,
+            status_msg: None,
+            theme,
+            metrics,
+            texts,
+            focus_handle,
+        }
     }
 
-    let _ = texts;
+    fn poll_updates(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        let current_mtime = history_mtime();
+        if current_mtime != self.last_mtime {
+            self.notifications = read_history();
+            self.last_mtime = current_mtime;
+            self.filtered = filter_notifications(&self.notifications, self.filter, &self.query);
+            self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+            changed = true;
+        }
+        let dnd_now = is_dnd();
+        if dnd_now != self.dnd_active {
+            self.dnd_active = dnd_now;
+            changed = true;
+        }
+        if let Some(at) = self.confirm_clear
+            && at.elapsed() > Duration::from_secs(3)
+        {
+            self.confirm_clear = None;
+            changed = true;
+        }
+        if let Some((_, _, at)) = &self.status_msg
+            && at.elapsed() > Duration::from_secs(3)
+        {
+            self.status_msg = None;
+            changed = true;
+        }
+        if changed {
+            cx.notify();
+        }
+    }
 
-    if let MenuResult::Selected(index) = run_entries(
-        &entries,
-        &texts.t("escritorio.notificaciones_prompt"),
-        false,
-        false,
-        false,
-        None,
-        None,
-        None,
-        None,
-    )? {
-        if index == 0 {
-            return dnd();
+    fn refilter(&mut self, cx: &mut Context<Self>) {
+        self.filtered = filter_notifications(&self.notifications, self.filter, &self.query);
+        self.selected = 0;
+        cx.notify();
+    }
+
+    fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if self.filtered.is_empty() {
+            return;
         }
-        if index == 1 {
-            return clear();
+        let max_idx = (self.filtered.len() - 1) as isize;
+        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
+        if next != self.selected {
+            self.selected = next;
+            cx.notify();
         }
-        if let Some(&file_index) = order.get(index - 2) {
-            let notification = &notifications[file_index];
-            let text = if notification.body.is_empty() {
-                notification.summary.clone()
+    }
+
+    fn copy_index(&mut self, pos: usize, cx: &mut Context<Self>) {
+        let Some(&idx) = self.filtered.get(pos) else {
+            return;
+        };
+        let Some(notif) = self.notifications.get(idx) else {
+            return;
+        };
+        let text = if notif.body.is_empty() {
+            notif.summary.clone()
+        } else {
+            format!("{}\n{}", notif.summary, notif.body)
+        };
+        let ok = crate::util::copy_to_clipboard(&text).is_ok();
+        let msg = if ok {
+            self.texts.t("escritorio.copiado_portapapeles")
+        } else {
+            "Error".to_owned()
+        };
+        self.status_msg = Some((msg, ok, Instant::now()));
+        cx.notify();
+    }
+
+    fn toggle_dnd(&mut self, cx: &mut Context<Self>) {
+        if let Ok(result) = control_call::<String>("ToggleDnd") {
+            self.dnd_active = result == "on";
+            let msg = if self.dnd_active {
+                self.texts.t("escritorio.no_molestar_activado")
             } else {
-                format!("{}\n{}", notification.summary, notification.body)
+                self.texts.t("escritorio.no_molestar_desactivado")
             };
-            crate::util::copy_to_clipboard(&text)?;
-            let preview: String = text.replace('\n', " ").chars().take(80).collect();
-            crate::util::notify_send(
-                "Historial",
-                2500,
-                &texts.t("escritorio.copiado_portapapeles"),
-                &preview,
-            );
+            self.status_msg = Some((msg, true, Instant::now()));
+            cx.notify();
         }
     }
-    Ok(())
+
+    fn request_clear(&mut self, cx: &mut Context<Self>) {
+        if let Some(at) = self.confirm_clear
+            && at.elapsed() <= Duration::from_secs(3)
+        {
+            self.confirm_clear = None;
+            if crate::notifd::clear_history().is_ok() {
+                self.notifications.clear();
+                self.filtered.clear();
+                self.selected = 0;
+                self.last_mtime = history_mtime();
+                self.status_msg = Some((
+                    self.texts.t("escritorio.historial_borrado"),
+                    true,
+                    Instant::now(),
+                ));
+            }
+            cx.notify();
+            return;
+        }
+        self.confirm_clear = Some(Instant::now());
+        cx.notify();
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let ks = &event.keystroke;
+        let key = ks.key.as_str();
+        let ctrl = ks.modifiers.control;
+        let alt = ks.modifiers.alt;
+        let platform = ks.modifiers.platform;
+
+        if key.eq_ignore_ascii_case("escape") {
+            window.remove_window();
+            return;
+        }
+        if key.eq_ignore_ascii_case("up") {
+            self.move_selection(-1, cx);
+            return;
+        }
+        if key.eq_ignore_ascii_case("down") {
+            self.move_selection(1, cx);
+            return;
+        }
+        if key.eq_ignore_ascii_case("home") {
+            if self.selected != 0 {
+                self.selected = 0;
+                cx.notify();
+            }
+            return;
+        }
+        if key.eq_ignore_ascii_case("end") {
+            let last = self.filtered.len().saturating_sub(1);
+            if self.selected != last {
+                self.selected = last;
+                cx.notify();
+            }
+            return;
+        }
+        if key.eq_ignore_ascii_case("tab") {
+            self.filter = self.filter.next();
+            self.refilter(cx);
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("d") {
+            self.toggle_dnd(cx);
+            return;
+        }
+        if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
+            self.copy_index(self.selected, cx);
+            return;
+        }
+        if key.eq_ignore_ascii_case("backspace") {
+            if ctrl {
+                self.query.clear();
+            } else {
+                self.query.pop();
+            }
+            self.refilter(cx);
+            return;
+        }
+        if ctrl && key.eq_ignore_ascii_case("u") {
+            self.query.clear();
+            self.refilter(cx);
+            return;
+        }
+        if ctrl || alt || platform {
+            return;
+        }
+        if key.eq_ignore_ascii_case("space") {
+            self.query.push(' ');
+            self.refilter(cx);
+            return;
+        }
+        if let Some(text) = ks.key_char.as_deref() {
+            let mut changed = false;
+            for ch in text.chars() {
+                if !ch.is_control() {
+                    self.query.push(ch);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.refilter(cx);
+            }
+        }
+    }
+
+    fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let delta = match event.delta {
+            ScrollDelta::Lines(p) => -p.y,
+            ScrollDelta::Pixels(p) => -f32::from(p.y),
+        };
+        if delta > 0.0 {
+            self.move_selection(1, cx);
+        } else if delta < 0.0 {
+            self.move_selection(-1, cx);
+        }
+    }
+}
+
+impl Render for NotifyHistoryView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.metrics;
+        let t = self.theme;
+
+        let n_all = self.notifications.len();
+        let n_crit = self
+            .notifications
+            .iter()
+            .filter(|n| n.urgency.is_critical())
+            .count();
+
+        let dnd_label = if self.dnd_active {
+            self.texts.t("escritorio.desactivar_no_molestar")
+        } else {
+            self.texts.t("escritorio.activar_no_molestar")
+        };
+        let confirming = self
+            .confirm_clear
+            .is_some_and(|at| at.elapsed() <= Duration::from_secs(3));
+        let clear_label = if confirming {
+            self.texts.t("escritorio.confirmar_borrar")
+        } else {
+            self.texts.t("escritorio.borrar_historial")
+        };
+
+        let header = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(m.header_height))
+            .gap(px(m.card_gap))
+            .child(
+                div()
+                    .text_size(px(m.font_size_title))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(t.text)
+                    .truncate()
+                    .child(self.texts.t("escritorio.notificaciones")),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(m.card_gap))
+                    .child(
+                        div()
+                            .id("notif-dnd-btn")
+                            .h(px(m.header_height - 4.0))
+                            .px(px(m.card_pad + 3.0))
+                            .flex()
+                            .items_center()
+                            .rounded(px(m.radius_control))
+                            .border_1()
+                            .bg(if self.dnd_active {
+                                t.slot_active_bg
+                            } else {
+                                t.slot_idle_bg
+                            })
+                            .border_color(if self.dnd_active {
+                                t.slot_active_border
+                            } else {
+                                t.slot_idle_border
+                            })
+                            .text_size(px(m.font_size_small))
+                            .text_color(if self.dnd_active { t.ram_text } else { t.text })
+                            .whitespace_nowrap()
+                            .hover(move |s| s.bg(t.slot_hover_bg).border_color(t.slot_hover_border))
+                            .on_click(cx.listener(|view, _ev, _win, cx| {
+                                view.toggle_dnd(cx);
+                            }))
+                            .child(if self.dnd_active { "DND ON" } else { "DND" }),
+                    )
+                    .child(
+                        div()
+                            .id("notif-clear-btn")
+                            .h(px(m.header_height - 4.0))
+                            .px(px(m.card_pad + 3.0))
+                            .flex()
+                            .items_center()
+                            .rounded(px(m.radius_control))
+                            .border_1()
+                            .bg(if confirming {
+                                t.danger_hover_bg
+                            } else {
+                                t.danger_bg
+                            })
+                            .border_color(t.danger_border)
+                            .text_size(px(m.font_size_small))
+                            .text_color(t.danger_text)
+                            .whitespace_nowrap()
+                            .hover(move |s| s.bg(t.danger_hover_bg))
+                            .on_click(cx.listener(|view, _ev, _win, cx| {
+                                view.request_clear(cx);
+                            }))
+                            .child(clear_label),
+                    ),
+            );
+
+        let search_content = if self.query.is_empty() {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .w(px(1.5))
+                        .h(px(m.font_size_normal * 1.1))
+                        .bg(t.cursor),
+                )
+                .child(
+                    div()
+                        .text_size(px(m.font_size_small))
+                        .text_color(t.subtext)
+                        .truncate()
+                        .child(self.texts.t("escritorio.notif_buscar")),
+                )
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .text_size(px(m.font_size_small))
+                        .text_color(t.text)
+                        .truncate()
+                        .child(self.query.clone()),
+                )
+                .child(
+                    div()
+                        .ml(px(1.0))
+                        .w(px(1.5))
+                        .h(px(m.font_size_normal * 1.1))
+                        .bg(t.cursor),
+                )
+        };
+
+        let make_tab = |id: &'static str, label: String, target: NotifyFilter, active: bool| {
+            div()
+                .id(id)
+                .h_full()
+                .px(px(m.inner_pad * 0.85))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(m.radius_control))
+                .border_1()
+                .bg(if active {
+                    t.slot_active_bg
+                } else {
+                    t.slot_idle_bg
+                })
+                .border_color(if active {
+                    t.slot_active_border
+                } else {
+                    t.slot_idle_border
+                })
+                .text_size(px(m.font_size_small))
+                .font_weight(if active {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .text_color(if active { t.text } else { t.subtext })
+                .whitespace_nowrap()
+                .hover(move |s| {
+                    s.bg(if active {
+                        t.slot_active_bg
+                    } else {
+                        t.slot_hover_bg
+                    })
+                    .border_color(if active {
+                        t.slot_active_border
+                    } else {
+                        t.slot_hover_border
+                    })
+                })
+                .on_click(cx.listener(move |view, _ev, _win, cx| {
+                    if view.filter != target {
+                        view.filter = target;
+                        view.refilter(cx);
+                    }
+                }))
+                .child(label)
+        };
+
+        let toolbar = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .h(px(m.toolbar_height))
+            .gap(px(m.card_gap))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .px(px(m.inner_pad * 0.9))
+                    .gap(px(m.card_gap))
+                    .rounded(px(m.radius_control))
+                    .bg(t.search_bg)
+                    .border_1()
+                    .border_color(t.search_border)
+                    .child(
+                        div()
+                            .text_size(px(m.font_size_normal))
+                            .text_color(t.subtext)
+                            .child("⌕"),
+                    )
+                    .child(search_content),
+            )
+            .child(make_tab(
+                "notif-tab-all",
+                self.texts
+                    .t_fill("escritorio.notif_todas", &[("total", &n_all.to_string())]),
+                NotifyFilter::All,
+                self.filter == NotifyFilter::All,
+            ))
+            .child(make_tab(
+                "notif-tab-crit",
+                self.texts.t_fill(
+                    "escritorio.notif_criticas",
+                    &[("total", &n_crit.to_string())],
+                ),
+                NotifyFilter::Critical,
+                self.filter == NotifyFilter::Critical,
+            ));
+
+        let total_filtered = self.filtered.len();
+        let range = visible_row_range(total_filtered, self.selected, m.visible_cards);
+        let list_h = (m.visible_cards as f32) * m.card_height
+            + (m.visible_cards.saturating_sub(1) as f32) * m.card_gap;
+
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .h(px(list_h))
+            .gap(px(m.card_gap));
+
+        if total_filtered == 0 {
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size_full()
+                    .rounded(px(m.radius_control))
+                    .bg(t.slot_idle_bg)
+                    .text_size(px(m.font_size_normal))
+                    .text_color(t.subtext)
+                    .child(self.texts.t("escritorio.notif_vacio")),
+            );
+        } else {
+            for pos in range {
+                let Some(&idx) = self.filtered.get(pos) else {
+                    continue;
+                };
+                let Some(notif) = self.notifications.get(idx) else {
+                    continue;
+                };
+                let is_selected = pos == self.selected;
+                let time_label = format_timestamp(notif.time, self.utc_offset);
+                let (badge_bg, badge_fg) = match notif.urgency {
+                    Urgency::Critical => (t.danger_bg, t.danger_text),
+                    Urgency::Normal => (t.visual_badge_bg, t.visual_badge_text),
+                    Urgency::Low => (t.slot_idle_bg, t.subtext),
+                };
+
+                let card = div()
+                    .id(("notif-card", idx))
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .w_full()
+                    .h(px(m.card_height))
+                    .p(px(m.card_pad + 3.0))
+                    .rounded(px(m.radius_control))
+                    .border_1()
+                    .bg(if is_selected {
+                        t.slot_active_bg
+                    } else {
+                        t.slot_idle_bg
+                    })
+                    .border_color(if is_selected {
+                        t.slot_active_border
+                    } else if notif.urgency.is_critical() {
+                        t.danger_border
+                    } else {
+                        t.slot_idle_border
+                    })
+                    .hover(move |s| {
+                        s.bg(if is_selected {
+                            t.slot_active_bg
+                        } else {
+                            t.slot_hover_bg
+                        })
+                        .border_color(if is_selected {
+                            t.slot_active_border
+                        } else {
+                            t.slot_hover_border
+                        })
+                    })
+                    .on_hover(cx.listener(move |view, hovered: &bool, _win, cx| {
+                        if *hovered && view.selected != pos {
+                            view.selected = pos;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |view, _ev, _win, cx| {
+                        view.copy_index(pos, cx);
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .w_full()
+                            .gap(px(m.card_gap))
+                            .child(
+                                div()
+                                    .px(px(m.card_pad))
+                                    .rounded(px(m.radius_badge))
+                                    .bg(badge_bg)
+                                    .text_size(px(m.font_size_small * 0.92))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(badge_fg)
+                                    .truncate()
+                                    .child(notif.app.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(m.font_size_small * 0.92))
+                                    .text_color(t.subtext)
+                                    .whitespace_nowrap()
+                                    .child(time_label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(m.font_size_normal))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text)
+                            .truncate()
+                            .child(notif.summary.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(m.font_size_small))
+                            .text_color(t.subtext)
+                            .truncate()
+                            .child(if notif.body.is_empty() {
+                                " ".to_owned()
+                            } else {
+                                notif.body.replace(['\n', '\t'], " ")
+                            }),
+                    );
+
+                list = list.child(card);
+            }
+        }
+
+        let footer_left = if let Some((msg, ok, _)) = &self.status_msg {
+            div()
+                .text_size(px(m.font_size_small))
+                .text_color(if *ok { t.cpu_text } else { t.danger_text })
+                .truncate()
+                .child(msg.clone())
+        } else {
+            div()
+                .text_size(px(m.font_size_small))
+                .text_color(t.subtext)
+                .truncate()
+                .child(dnd_label)
+        };
+
+        let footer = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .w_full()
+            .h(px(m.footer_height))
+            .px(px(m.card_pad))
+            .gap(px(m.card_gap))
+            .child(footer_left)
+            .child(
+                div()
+                    .text_size(px(m.font_size_small * 0.9))
+                    .text_color(t.subtext)
+                    .whitespace_nowrap()
+                    .truncate()
+                    .child(self.texts.t("escritorio.notif_ayuda")),
+            );
+
+        let inner_card = div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .p(px(m.inner_pad))
+            .gap(px(m.section_gap))
+            .rounded(px(m.radius_inner))
+            .bg(t.inner_bg)
+            .border_1()
+            .border_color(t.inner_border)
+            .child(header)
+            .child(toolbar)
+            .child(list)
+            .child(footer);
+
+        // Marco exterior concéntrico pegado al lado derecho.
+        div()
+            .id("md-notify-root")
+            .track_focus(&self.focus_handle)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_scroll(cx.listener(Self::on_scroll))
+            .on_mouse_down(MouseButton::Right, |_, window, _| {
+                window.remove_window();
+            })
+            .size_full()
+            .p(px(m.frame_gap))
+            .rounded(px(m.radius_outer))
+            .bg(t.outer_bg)
+            .border_1()
+            .border_color(t.outer_border)
+            .child(inner_card)
+    }
 }

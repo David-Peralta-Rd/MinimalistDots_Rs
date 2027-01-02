@@ -209,6 +209,10 @@ fn download_pid_file() -> PathBuf {
     state_dir().join("download.pid")
 }
 
+fn download_info_file() -> PathBuf {
+    state_dir().join("download.info")
+}
+
 fn last_file() -> PathBuf {
     conf_dir().join("last")
 }
@@ -698,12 +702,16 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
         ),
     );
 
+    let _ = std::fs::create_dir_all(state_dir());
+    let _ = std::fs::write(download_info_file(), format!("{file}|{total}"));
+
     let part_aria2 = PathBuf::from(format!("{}.aria2", part.display()));
     let rc = if total > 0 && have >= total && !part_aria2.exists() {
         0
     } else {
         run_download(&url, &part, tool, &file)
     };
+    let _ = std::fs::remove_file(download_info_file());
 
     match rc {
         -1 => return false, // cancelada: ya avisó `toggle`
@@ -764,6 +772,7 @@ fn resolve_ref(texts: &Texts, reference: &str) -> Option<String> {
 // =============================================================================
 
 /// Una entrada del menú de modelos (descargado o descargable).
+#[allow(dead_code)]
 struct ModelEntry {
     label: String,
     reference: String,
@@ -819,6 +828,7 @@ fn preset_category<'a>(presets: &'a [md_core::Preset], filename: &str) -> Option
 
 /// Escanea los directorios de modelos y el catálogo, y devuelve las entradas
 /// del menú (primero las descargadas, luego las descargables).
+#[allow(dead_code)]
 fn scan_models() -> Vec<ModelEntry> {
     let presets = md_core::presets();
     let mut entries: Vec<ModelEntry> = Vec::new();
@@ -911,6 +921,7 @@ fn ref_bytes(reference: &str) -> u64 {
 // Selección de modelos (menú de dos niveles)
 // =============================================================================
 
+#[allow(dead_code)]
 enum Filter {
     None,
     Category(String),
@@ -920,6 +931,7 @@ enum Filter {
 
 /// Menú de dos niveles (categoría → modelo). Devuelve la referencia elegida
 /// (`"-"` = ninguno) o `None` al cancelar. `first` coloca una categoría primero.
+#[allow(dead_code)]
 fn pick_model(
     texts: &Texts,
     title: &str,
@@ -1002,6 +1014,7 @@ fn pick_model(
     }
 }
 
+#[allow(dead_code)]
 fn pick_context(texts: &Texts) -> Option<u32> {
     let options = [
         (texts.t("escritorio.ai_ctx_16k"), 16384u32),
@@ -1017,6 +1030,7 @@ fn pick_context(texts: &Texts) -> Option<u32> {
         .map(|(_, value)| *value)
 }
 
+#[allow(dead_code)]
 fn label_or_none(reference: &str, none_label: &str) -> String {
     if reference == "-" {
         none_label.to_owned()
@@ -1082,10 +1096,12 @@ fn stop(target: StopTarget) {
     }
 }
 
+#[allow(dead_code)]
 fn prompt_alive() -> bool {
     read_pid_file(&prompt_pid_file()).is_some_and(pid_exists)
 }
 
+#[allow(dead_code)]
 fn cancel_prompt() {
     if let Some(pid) = read_pid_file(&prompt_pid_file()) {
         let _ = Command::new("kill").arg(pid.to_string()).status();
@@ -1093,50 +1109,338 @@ fn cancel_prompt() {
     let _ = std::fs::remove_file(prompt_pid_file());
 }
 
+#[allow(dead_code)]
 fn write_prompt_pid() {
     let _ = std::fs::create_dir_all(state_dir());
     let _ = std::fs::write(prompt_pid_file(), std::process::id().to_string());
 }
 
+#[allow(dead_code)]
 fn clear_prompt_pid() {
     let _ = std::fs::remove_file(prompt_pid_file());
 }
 
-/// Mismo atajo: cancela la descarga, o las preguntas, o apaga los servidores,
-/// o inicia el menú.
+/// Mismo atajo: alterna el panel lateral izquierdo de LLM en el demonio GPUI.
 fn toggle() -> Result<(), Box<dyn std::error::Error>> {
-    let texts = Texts::load();
+    crate::ui_host::trigger_or_spawn("ai:toggle", "ai")
+}
 
+/// Abre el panel lateral izquierdo de LLM en el demonio GPUI.
+fn start() -> Result<(), Box<dyn std::error::Error>> {
+    crate::ui_host::trigger_or_spawn("ai:open", "ai")
+}
+
+/// Estado en tiempo real de los servidores locales, descarga y memoria.
+#[derive(Debug, Clone)]
+pub(crate) struct AiRuntimeStatus {
+    pub(crate) chat_running: bool,
+    pub(crate) fim_running: bool,
+    pub(crate) chat_port: u16,
+    pub(crate) fim_port: u16,
+    pub(crate) mem_avail: u64,
+    pub(crate) disk_free: u64,
+    pub(crate) downloading: Option<(String, u64, u64)>,
+}
+
+/// Construye el catálogo completo de modelos descargados y descargables.
+pub(crate) fn build_catalog() -> Vec<md_core::AiCatalogItem> {
+    let presets = md_core::presets();
+    let mut items = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut have_file: HashSet<String> = HashSet::new();
+    let total = mem_total();
+
+    for dir in model_dirs() {
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut files = Vec::new();
+        find_gguf_files(&dir, 0, &mut files);
+        for file in files {
+            let base = file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if base.to_lowercase().contains("mmproj") || is_non_first_split(&base) {
+                continue;
+            }
+            let real = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+            if !seen.insert(real) {
+                continue;
+            }
+            have_file.insert(base.clone());
+            let bytes = file_size(&file);
+            let category = preset_category(&presets, &base)
+                .unwrap_or(md_core::CAT_LOCAL)
+                .to_owned();
+            let note = presets
+                .iter()
+                .find(|p| p.file == base)
+                .map(|p| p.note.clone())
+                .unwrap_or_else(|| file.display().to_string());
+            let is_fim = category == md_core::CAT_FIM;
+            let reference = file.display().to_string();
+
+            items.push(md_core::AiCatalogItem {
+                name: md_core::friendly_name(&reference),
+                reference,
+                file_name: base.clone(),
+                category,
+                note,
+                size_bytes: bytes,
+                partial_bytes: 0,
+                downloaded: true,
+                is_fim,
+                agent_capable: md_core::classify_agent_capability(&base),
+                heavy_for_ram: !md_core::ram_warn(bytes, total).is_empty(),
+            });
+        }
+    }
+
+    for preset in &presets {
+        if have_file.contains(&preset.file) {
+            continue;
+        }
+        let part = download_dir().join(format!("{}.part", preset.file));
+        let partial_bytes = if part.exists() { disk_bytes(&part) } else { 0 };
+        let size_bytes = (preset.size_gib * md_core::GIB as f64) as u64;
+        let is_fim = preset.category == md_core::CAT_FIM;
+
+        items.push(md_core::AiCatalogItem {
+            name: preset.label.clone(),
+            reference: format!("dl:{}/{}", preset.repo, preset.file),
+            file_name: preset.file.clone(),
+            category: preset.category.clone(),
+            note: preset.note.clone(),
+            size_bytes,
+            partial_bytes,
+            downloaded: false,
+            is_fim,
+            agent_capable: md_core::classify_agent_capability(&preset.file),
+            heavy_for_ram: !md_core::ram_warn(size_bytes, total).is_empty(),
+        });
+    }
+
+    items
+}
+
+/// Consulta el estado vivo de los procesos `llama-server`, descarga y recursos.
+pub(crate) fn runtime_status() -> AiRuntimeStatus {
+    let env = load_models_env();
+    let downloading = if read_pid_file(&download_pid_file()).is_some_and(pid_exists) {
+        std::fs::read_to_string(download_info_file())
+            .ok()
+            .and_then(|raw| {
+                let (file, total_s) = raw.trim().split_once('|')?;
+                let total = total_s.parse::<u64>().unwrap_or(0);
+                let part = download_dir().join(format!("{file}.part"));
+                let current = disk_bytes(&part);
+                Some((md_core::friendly_name(file), current, total))
+            })
+    } else {
+        None
+    };
+
+    AiRuntimeStatus {
+        chat_running: is_running(&big_pid_file()),
+        fim_running: is_running(&small_pid_file()),
+        chat_port: env.chat_port,
+        fim_port: env.fim_port,
+        mem_avail: mem_available(),
+        disk_free: free_space(&download_dir()).unwrap_or(0),
+        downloading,
+    }
+}
+
+/// Lee la última selección guardada (`chat`, `fim`, `ctx`) o cae a `models.env`.
+pub(crate) fn read_saved_selection() -> (String, String, u32) {
+    if let Some((big, small, ctx)) = read_last() {
+        let b = if last_entry_valid(&big) {
+            big
+        } else {
+            "-".to_owned()
+        };
+        let s = if last_entry_valid(&small) {
+            small
+        } else {
+            "-".to_owned()
+        };
+        return (b, s, ctx);
+    }
+    let env = load_models_env();
+    let b = if !env.chat_model.is_empty() && Path::new(&env.chat_model).is_file() {
+        env.chat_model
+    } else {
+        "-".to_owned()
+    };
+    let s = if !env.fim_model.is_empty() && Path::new(&env.fim_model).is_file() {
+        env.fim_model
+    } else {
+        "-".to_owned()
+    };
+    (b, s, env.chat_ctx)
+}
+
+pub(crate) fn save_selection(big: &str, small: &str, ctx: u32) {
+    write_last(big, small, ctx);
+}
+
+/// Inicia la descarga de un modelo en un hilo independiente.
+pub(crate) fn spawn_install_model(texts: Texts, reference: String) {
+    if read_pid_file(&download_pid_file()).is_some_and(pid_exists) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let _ = download_model(&texts, &reference);
+    });
+}
+
+/// Cancela la descarga activa y limpia su estado temporal.
+pub(crate) fn cancel_active_download(texts: &Texts) {
     if let Some(pid) = read_pid_file(&download_pid_file())
         && pid_exists(pid)
     {
         let _ = Command::new("kill").arg(pid.to_string()).status();
+        let _ = std::fs::remove_file(download_pid_file());
+        let _ = std::fs::remove_file(download_info_file());
         notify(
             &texts.t("escritorio.ai_descarga_cancelada"),
             &texts.t("escritorio.ai_descarga_cancelada_cuerpo"),
         );
-        return Ok(());
     }
+}
 
-    if prompt_alive() {
-        cancel_prompt();
-        return Ok(());
-    }
-
-    if is_running(&big_pid_file()) || is_running(&small_pid_file()) {
+/// Detiene todos los servidores `llama-server` en segundo plano.
+pub(crate) fn spawn_stop_servers(texts: Texts) {
+    std::thread::spawn(move || {
         stop(StopTarget::All);
         notify(
             &texts.t("escritorio.ai_apagado"),
             &texts.t("escritorio.ai_apagado_cuerpo"),
         );
-    } else {
-        start()?;
-    }
-    Ok(())
+    });
 }
 
-/// Pregunta los modelos, descarga lo que falte y arranca los servidores.
-fn start() -> Result<(), Box<dyn std::error::Error>> {
+/// Arranca Chat y/o FIM en segundo plano (descargando antes si hace falta).
+pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx: u32) {
+    write_last(&big, &small, ctx);
+    std::thread::spawn(move || {
+        let env = load_models_env();
+        if !check_deps(&texts) {
+            return;
+        }
+        if is_running(&big_pid_file()) || is_running(&small_pid_file()) {
+            notify(&texts.t("escritorio.ai_ya_activo"), "");
+            return;
+        }
+        if big == "-" && small == "-" {
+            notify(&texts.t("escritorio.ai_sin_modelos"), "");
+            return;
+        }
+
+        let mut big_path = "-".to_owned();
+        let mut small_path = "-".to_owned();
+        if big != "-" {
+            let Some(path) = resolve_ref(&texts, &big) else {
+                return;
+            };
+            big_path = path;
+        }
+        if small != "-" {
+            let Some(path) = resolve_ref(&texts, &small) else {
+                return;
+            };
+            small_path = path;
+        }
+
+        notify(
+            &texts.t("escritorio.ai_iniciando"),
+            &texts.t("escritorio.ai_cargando"),
+        );
+
+        let mut ports: Vec<u16> = Vec::new();
+        let mut pid_files: Vec<PathBuf> = Vec::new();
+        let mut logs: Vec<PathBuf> = Vec::new();
+        let mut names: Vec<String> = Vec::new();
+
+        if big_path != "-" {
+            let log = big_log();
+            if start_server(&ServerSpec {
+                pid_file: &big_pid_file(),
+                model: &big_path,
+                port: env.chat_port,
+                ctx,
+                threads: env.threads,
+                log: &log,
+                ngl: &env.ngl,
+                jinja: true,
+            })
+            .is_ok()
+            {
+                ports.push(env.chat_port);
+                pid_files.push(big_pid_file());
+                logs.push(log);
+                names.push(format!(
+                    "Chat :{} → {}",
+                    env.chat_port,
+                    md_core::friendly_name(&big)
+                ));
+            }
+        }
+        if small_path != "-" {
+            let log = small_log();
+            if start_server(&ServerSpec {
+                pid_file: &small_pid_file(),
+                model: &small_path,
+                port: env.fim_port,
+                ctx: env.fim_ctx,
+                threads: env.fim_threads,
+                log: &log,
+                ngl: &env.ngl,
+                jinja: false,
+            })
+            .is_ok()
+            {
+                ports.push(env.fim_port);
+                pid_files.push(small_pid_file());
+                logs.push(log);
+                names.push(format!(
+                    "Autocomplete :{} → {}",
+                    env.fim_port,
+                    md_core::friendly_name(&small)
+                ));
+            }
+        }
+
+        let mut ok_lines = Vec::new();
+        let mut fail_lines = Vec::new();
+        for i in 0..ports.len() {
+            match wait_ready(ports[i], &pid_files[i]) {
+                WaitOutcome::Ready => ok_lines.push(names[i].clone()),
+                WaitOutcome::Stopped => return,
+                WaitOutcome::Died => {
+                    let _ = std::fs::remove_file(&pid_files[i]);
+                    fail_lines.push(format!("{} se cerró: {}", names[i], tail_text(&logs[i])));
+                }
+                WaitOutcome::Timeout => fail_lines.push(format!(
+                    "{}: sin respuesta (mira {})",
+                    names[i],
+                    logs[i].display()
+                )),
+            }
+        }
+
+        if fail_lines.is_empty() {
+            notify(&texts.t("escritorio.ai_listo"), &ok_lines.join("\n"));
+        } else {
+            notify(&texts.t("escritorio.ai_problemas"), &fail_lines.join("\n"));
+        }
+    });
+}
+
+/// Flujo CLI clásico de preguntas conservado solo como referencia interna.
+#[allow(dead_code)]
+fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
     let texts = Texts::load();
     let env = load_models_env();
 
