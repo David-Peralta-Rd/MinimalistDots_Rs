@@ -5,6 +5,7 @@
 
 mod ai;
 mod clip;
+mod clock;
 mod color;
 mod desktop;
 mod digest;
@@ -34,6 +35,7 @@ pub use clip::{
     ClipEntry, ClipFilter, ClipItem, ClipKind, classify_clip_entry, filter_clip_items,
     parse_clip_line, parse_clip_list,
 };
+pub use clock::ClockMetrics;
 pub use color::{Color, ColorError};
 pub use desktop::{DesktopEntry, IconIndex, data_dirs, discover_desktop_entries, exec_args};
 pub use digest::{TreeDigestError, compute_tree_digest};
@@ -57,7 +59,7 @@ pub use notify::{
     filter_notifications, format_menu_line, format_timestamp, parse_actions, parse_utc_offset,
 };
 pub use palette::{Palette, PaletteError};
-pub use pomodoro::{Phase, Pomodoro, PomodoroError, TickEvent};
+pub use pomodoro::{Phase, Pomodoro, PomodoroError, PomodoroMetrics, TickEvent};
 pub use process::{
     ProcStat, ProcessEntry, ProcessMetrics, RawProcSample, TaskFilter, TaskItem, TaskKind,
     TaskSort, VisualWindow, build_task_list, clean_cmdline, filter_and_sort_tasks, format_cpu,
