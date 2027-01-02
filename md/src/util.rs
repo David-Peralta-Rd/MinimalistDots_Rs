@@ -4,13 +4,12 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-/// Carga la paleta instalada (o la del repo en desarrollo), con respaldo embebido.
-#[allow(clippy::unwrap_used)]
-pub fn load_palette() -> md_core::Palette {
+/// Devuelve la ruta activa de `palette.toml` si existe en disco.
+pub fn palette_path() -> Option<PathBuf> {
     if let Ok(path) = std::env::var("MD_PALETTE") {
         let path = PathBuf::from(path);
-        if let Ok(palette) = md_core::Palette::load(&path) {
-            return palette;
+        if path.is_file() {
+            return Some(path);
         }
     }
     if let Some(home) = std::env::var_os("HOME") {
@@ -20,10 +19,28 @@ pub fn load_palette() -> md_core::Palette {
             home.join(".config/hypr/palette.toml"),
         ];
         for path in candidates {
-            if let Ok(palette) = md_core::Palette::load(&path) {
-                return palette;
+            if path.is_file() {
+                return Some(path);
             }
         }
+    }
+    None
+}
+
+/// Fecha de modificación del archivo `palette.toml` activo (si existe).
+pub fn palette_mtime() -> Option<std::time::SystemTime> {
+    palette_path()
+        .and_then(|path| std::fs::metadata(path).ok())
+        .and_then(|meta| meta.modified().ok())
+}
+
+/// Carga la paleta instalada (o la del repo en desarrollo), con respaldo embebido.
+#[allow(clippy::unwrap_used)]
+pub fn load_palette() -> md_core::Palette {
+    if let Some(path) = palette_path()
+        && let Ok(palette) = md_core::Palette::load(&path)
+    {
+        return palette;
     }
     // Respaldo embebido en el binario (paleta por defecto).
     include_str!("../../theme/palette.toml")

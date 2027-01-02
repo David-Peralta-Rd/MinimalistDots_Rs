@@ -28,6 +28,7 @@ pub enum MenuResult {
     Wipe,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_entries(
     entries: &[MenuEntry],
     prompt: &str,

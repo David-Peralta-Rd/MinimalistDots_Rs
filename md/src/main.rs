@@ -3,10 +3,12 @@
 use clap::{Parser, Subcommand};
 
 mod ai;
+mod ai_view;
 mod binds;
 mod clip;
 mod clock;
 mod emoji;
+mod gpui_theme;
 mod i18n;
 mod language;
 mod launcher;
@@ -18,6 +20,7 @@ mod process;
 mod quickshell;
 mod record;
 mod shot;
+mod ui_host;
 mod util;
 mod volume;
 mod wallpaper;
@@ -37,7 +40,19 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Lanzador de aplicaciones (lista los `.desktop` instalados).
-    Launcher,
+    Launcher {
+        /// Ejecuta el servicio residente unificado en segundo plano.
+        #[arg(long)]
+        daemon: bool,
+
+        /// Abre el lanzador inmediatamente al iniciar el servicio residente.
+        #[arg(long)]
+        open: bool,
+
+        /// Panel inicial a abrir al iniciar el servicio (`launcher` o `process`).
+        #[arg(long, value_name = "PANEL")]
+        panel: Option<String>,
+    },
 
     /// Historial del portapapeles (cliphist): elegir para copiar, borrar.
     Clip,
@@ -145,7 +160,11 @@ enum Command {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
     match cli.command {
-        Command::Launcher => launcher::run()?,
+        Command::Launcher {
+            daemon,
+            open,
+            panel,
+        } => launcher::run(daemon, open, panel.as_deref())?,
         Command::Clip => clip::run()?,
         Command::Emoji => emoji::run()?,
         Command::Binds => binds::run()?,

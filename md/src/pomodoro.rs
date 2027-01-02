@@ -158,7 +158,12 @@ fn stop() -> Result<(), Box<dyn std::error::Error>> {
     }
     let _ = std::fs::remove_file(state_dir().join("widget.pid"));
     let texts = Texts::load();
-    notify_send("Pomodoro", 2500, &texts.t("escritorio.pomodoro_detenido"), "");
+    notify_send(
+        "Pomodoro",
+        2500,
+        &texts.t("escritorio.pomodoro_detenido"),
+        "",
+    );
     Ok(())
 }
 
@@ -193,16 +198,46 @@ fn serve(focus: u32, brk: u32, sessions: u32) -> Result<(), Box<dyn std::error::
         .env("MD_POMODORO_FOCUS", focus.to_string())
         .env("MD_POMODORO_BREAK", brk.to_string())
         .env("MD_POMODORO_SESSIONS", sessions.to_string())
-        .env("MD_POMODORO_FOCUS_LABEL", texts.t("escritorio.pomodoro_a_concentrarse"))
-        .env("MD_POMODORO_BREAK_LABEL", texts.t("escritorio.pomodoro_descansar"))
-        .env("MD_POMODORO_PAUSED_LABEL", texts.t("escritorio.pomodoro_en_pausa"))
-        .env("MD_POMODORO_PAUSE_LABEL", texts.t("escritorio.pomodoro_pausar"))
-        .env("MD_POMODORO_RESUME_LABEL", texts.t("escritorio.pomodoro_reanudar"))
-        .env("MD_POMODORO_RESTART_LABEL", texts.t("escritorio.pomodoro_reiniciar"))
-        .env("MD_POMODORO_CLOSE_LABEL", texts.t("escritorio.pomodoro_detener"))
-        .env("MD_POMODORO_MINIMIZE_LABEL", texts.t("escritorio.pomodoro_minimizar"))
-        .env("MD_POMODORO_TIP_LABEL", texts.t("escritorio.pomodoro_levantate"))
-        .env("MD_POMODORO_COMPLETED_LABEL", texts.t("escritorio.pomodoro_completado"))
+        .env(
+            "MD_POMODORO_FOCUS_LABEL",
+            texts.t("escritorio.pomodoro_a_concentrarse"),
+        )
+        .env(
+            "MD_POMODORO_BREAK_LABEL",
+            texts.t("escritorio.pomodoro_descansar"),
+        )
+        .env(
+            "MD_POMODORO_PAUSED_LABEL",
+            texts.t("escritorio.pomodoro_en_pausa"),
+        )
+        .env(
+            "MD_POMODORO_PAUSE_LABEL",
+            texts.t("escritorio.pomodoro_pausar"),
+        )
+        .env(
+            "MD_POMODORO_RESUME_LABEL",
+            texts.t("escritorio.pomodoro_reanudar"),
+        )
+        .env(
+            "MD_POMODORO_RESTART_LABEL",
+            texts.t("escritorio.pomodoro_reiniciar"),
+        )
+        .env(
+            "MD_POMODORO_CLOSE_LABEL",
+            texts.t("escritorio.pomodoro_detener"),
+        )
+        .env(
+            "MD_POMODORO_MINIMIZE_LABEL",
+            texts.t("escritorio.pomodoro_minimizar"),
+        )
+        .env(
+            "MD_POMODORO_TIP_LABEL",
+            texts.t("escritorio.pomodoro_levantate"),
+        )
+        .env(
+            "MD_POMODORO_COMPLETED_LABEL",
+            texts.t("escritorio.pomodoro_completado"),
+        )
         .spawn()?;
 
     // El proceso vive mientras el widget (QuickShell) esté abierto.
@@ -222,7 +257,19 @@ fn ask(texts: &Texts, key: &str, options: &[u32]) -> Option<u32> {
         .map(|n| MenuEntry::new(n.to_string()))
         .collect();
 
-    match run_entries(&entries, &texts.t(key), false, false, true, None, None, Some(400), Some(300)).ok()? {
+    match run_entries(
+        &entries,
+        &texts.t(key),
+        false,
+        false,
+        true,
+        None,
+        None,
+        Some(400),
+        Some(300),
+    )
+    .ok()?
+    {
         MenuResult::Selected(index) => options.get(index).copied(),
         MenuResult::Typed(query) => query.trim().parse().ok().filter(|n| (1..=999).contains(n)),
         _ => None,

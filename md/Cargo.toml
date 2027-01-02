@@ -4,9 +4,12 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+async-channel = "2.5"
 clap = { version = "4.6.7", features = ["derive"] }
+gpui = { version = "0.3.0", default-features = false, features = ["wayland"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["wayland"] }
 md-core = { version = "0.1.0", path = "../md-core" }
-# md-ui eliminado: la UI ahora es QuickShell.
+# md-ui eliminado: la UI se migra progresivamente a GPUI (Wayland layer-shell).
 image = "0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
