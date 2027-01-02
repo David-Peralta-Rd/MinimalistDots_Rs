@@ -1,0 +1,29 @@
+/* Autogenerado desde layout.toml según monitor_h = 1080px (factor = 1.00).
+ * No edites este archivo a mano; edita layout.toml y ejecuta:
+ *   python3 ~/.config/ironbar/ws_watcher.py apply-layout
+ *
+ * Concentricidad matemática:
+ *   R_ext (16) -> R_int (13) -> R_item (8) -> R_icon (4)
+ */
+:root {
+    --bar-outer-pad: 4px;
+    --bar-bottom-gap: 6px;
+
+    --radius-outer: 16px;
+    --frame-pad: 2px;
+    --frame-border: 1px;
+
+    --radius-inner: 13px;
+    --inner-pad: 4px;
+    --inner-border: 1px;
+
+    --radius-item: 8px;
+    --icon-pad: 3px;
+    --item-border: 1px;
+
+    --radius-icon: 4px;
+    --item-size: 24px;
+    --icon-size: 16px;
+    --font-size: 11px;
+    --item-gap: 2px;
+}

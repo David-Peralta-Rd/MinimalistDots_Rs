@@ -1,0 +1,116 @@
+@import url("colors.css");
+@import url("metrics.css");
+
+/*
+ * Geometría de bordes concéntricos matemáticos (doble marco flotante):
+ *   R_ext = R_int + P + B  <=>  R_int = max(0, R_ext - P - B)
+ *
+ * Colores: 100% desde colors.css (autogenerado de theme/palette.toml).
+ * Medidas: 100% desde metrics.css (generado de layout.toml según monitor_h).
+ */
+
+/* Transparente fuera de #center para que el ancho invisible de Ironbar no muestre
+ * caja ni blur (Hyprland ignore_alpha = 0.2 recorta solo el doble marco real). */
+window,
+#bar,
+#start,
+#end {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin: 0;
+}
+
+#bar {
+    padding: var(--bar-outer-pad) var(--bar-outer-pad) var(--bar-bottom-gap) var(--bar-outer-pad);
+}
+
+/* Superficie interior flotante + marco exterior delgado y más opaco */
+#center {
+    background-color: var(--bar-inner-bg);
+    background-image: none;
+    border: var(--inner-border) solid var(--bar-inner-border);
+    border-radius: var(--radius-inner);
+    padding: var(--inner-pad) calc(var(--inner-pad) + 2px);
+    box-shadow:
+        0 0 0 calc(var(--frame-pad) + var(--frame-border)) var(--bar-outer-border),
+        0 0 0 var(--frame-pad) var(--bar-outer-bg);
+}
+
+/* Badge visible solo cuando el workspace no tiene aplicaciones abiertas. */
+.ws-badge {
+    min-width: calc(var(--item-size) - 2 * var(--icon-pad));
+    min-height: var(--item-size);
+    padding: 0 calc(var(--inner-pad) + 2px);
+    border-radius: var(--radius-item);
+    background-color: var(--bar-item-bg);
+    background-image: none;
+    border: var(--item-border) solid var(--bar-item-border);
+    color: var(--md-texto-claro);
+    font-family: "JetBrains Mono Nerd Font", monospace;
+    font-size: var(--font-size);
+    font-weight: 600;
+}
+
+.app-slot {
+    background-color: transparent;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    margin: 0;
+}
+
+/* min-width/min-height en 0 + padding simétrico garantizan centrado exacto. */
+button.app-btn {
+    min-width: 0;
+    min-height: 0;
+    padding: var(--icon-pad);
+    margin: 0 var(--item-gap);
+    border-radius: var(--radius-item);
+    background-color: var(--bar-item-idle-bg);
+    background-image: none;
+    border: var(--item-border) solid var(--bar-item-border);
+    box-shadow: none;
+    outline: none;
+    transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+button.app-btn > * {
+    margin: 0;
+    padding: 0;
+}
+
+button.app-btn:hover {
+    background-color: var(--bar-item-hover-bg);
+    background-image: none;
+    border-color: var(--bar-item-hover-border);
+}
+
+.app-slot.focused button.app-btn {
+    background-color: var(--bar-item-bg);
+    background-image: none;
+    border-color: var(--bar-item-active-border);
+}
+
+.app-icon-clip {
+    min-width: var(--icon-size);
+    min-height: var(--icon-size);
+    border-radius: var(--radius-icon);
+    padding: 0;
+    margin: 0;
+    background-color: transparent;
+    background-image: none;
+}
+
+.app-icon {
+    min-width: var(--icon-size);
+    min-height: var(--icon-size);
+    border-radius: var(--radius-icon);
+    padding: 0;
+    margin: 0;
+    background-color: transparent;
+    background-image: none;
+}

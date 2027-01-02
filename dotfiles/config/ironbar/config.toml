@@ -1,0 +1,171 @@
+# Barra flotante inferior centrada con Ironbar.
+# Muestra el workspace activo y únicamente los logos de las apps abiertas en él.
+# El tamaño real se calcula desde layout.toml proporcional al monitor (monitor_h).
+
+name = "ironbar"
+position = "bottom"
+anchor_to_edges = false
+exclusive_zone = false
+layer = "top"
+height = 1
+
+[margin]
+top = 0
+bottom = 0
+left = 0
+right = 0
+
+[ironvar_defaults]
+ws_id = "1"
+ws_empty = "true"
+
+ws_app_0_show = "false"
+ws_app_0_icon = "icon:application-x-executable"
+ws_app_0_title = ""
+
+ws_app_1_show = "false"
+ws_app_1_icon = "icon:application-x-executable"
+ws_app_1_title = ""
+
+ws_app_2_show = "false"
+ws_app_2_icon = "icon:application-x-executable"
+ws_app_2_title = ""
+
+ws_app_3_show = "false"
+ws_app_3_icon = "icon:application-x-executable"
+ws_app_3_title = ""
+
+ws_app_4_show = "false"
+ws_app_4_icon = "icon:application-x-executable"
+ws_app_4_title = ""
+
+ws_app_5_show = "false"
+ws_app_5_icon = "icon:application-x-executable"
+ws_app_5_title = ""
+
+ws_app_6_show = "false"
+ws_app_6_icon = "icon:application-x-executable"
+ws_app_6_title = ""
+
+ws_app_7_show = "false"
+ws_app_7_icon = "icon:application-x-executable"
+ws_app_7_title = ""
+
+ws_app_8_show = "false"
+ws_app_8_icon = "icon:application-x-executable"
+ws_app_8_title = ""
+
+ws_app_9_show = "false"
+ws_app_9_icon = "icon:application-x-executable"
+ws_app_9_title = ""
+
+ws_app_10_show = "false"
+ws_app_10_icon = "icon:application-x-executable"
+ws_app_10_title = ""
+
+ws_app_11_show = "false"
+ws_app_11_icon = "icon:application-x-executable"
+ws_app_11_title = ""
+
+[[center]]
+type = "label"
+name = "ws-badge"
+class = "ws-badge"
+label = "#ws_id"
+show_if = "#ws_empty"
+
+[[center]]
+type = "custom"
+name = "app-slot-0"
+class = "app-slot"
+show_if = "#ws_app_0_show"
+tooltip = "#ws_app_0_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 0", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_0_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-1"
+class = "app-slot"
+show_if = "#ws_app_1_show"
+tooltip = "#ws_app_1_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 1", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_1_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-2"
+class = "app-slot"
+show_if = "#ws_app_2_show"
+tooltip = "#ws_app_2_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 2", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_2_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-3"
+class = "app-slot"
+show_if = "#ws_app_3_show"
+tooltip = "#ws_app_3_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 3", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_3_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-4"
+class = "app-slot"
+show_if = "#ws_app_4_show"
+tooltip = "#ws_app_4_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 4", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_4_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-5"
+class = "app-slot"
+show_if = "#ws_app_5_show"
+tooltip = "#ws_app_5_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 5", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_5_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-6"
+class = "app-slot"
+show_if = "#ws_app_6_show"
+tooltip = "#ws_app_6_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 6", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_6_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-7"
+class = "app-slot"
+show_if = "#ws_app_7_show"
+tooltip = "#ws_app_7_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 7", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_7_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-8"
+class = "app-slot"
+show_if = "#ws_app_8_show"
+tooltip = "#ws_app_8_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 8", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_8_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-9"
+class = "app-slot"
+show_if = "#ws_app_9_show"
+tooltip = "#ws_app_9_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 9", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_9_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-10"
+class = "app-slot"
+show_if = "#ws_app_10_show"
+tooltip = "#ws_app_10_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 10", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_10_icon", size = 16 }] }] }]
+
+[[center]]
+type = "custom"
+name = "app-slot-11"
+class = "app-slot"
+show_if = "#ws_app_11_show"
+tooltip = "#ws_app_11_title"
+bar = [{ type = "button", class = "app-btn", justify = "center", on_click = "!python3 $HOME/.config/ironbar/ws_watcher.py focus 11", widgets = [{ type = "box", class = "app-icon-clip", halign = "center", valign = "center", widgets = [{ type = "image", class = "app-icon", src = "#ws_app_11_icon", size = 16 }] }] }]

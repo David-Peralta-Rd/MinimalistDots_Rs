@@ -1,0 +1,20 @@
+# Escala proporcional de Ironbar basada en el alto lógico del monitor (monitor_h / scale),
+# igual que las expresiones monitor_h/... en windowrules.lua.
+#
+# Tras editar este archivo, aplica los cambios al instante con:
+#   python3 ~/.config/ironbar/ws_watcher.py apply-layout
+
+[escala]
+# Multiplicador global rápido (1.0 = compacto; prueba 0.85 más chico o 1.15 más grande)
+factor = 1.0
+
+# Divisores sobre monitor_h (en 1080p: 1080 / divisor):
+margen_inferior_div = 360.0   # ~3px separación desde el borde inferior
+item_lado_div       = 45.0    # ~24px alto base del badge de workspace
+icono_div           = 67.5    # ~16px tamaño del logo dentro de la celda
+fuente_div          = 98.0    # ~11px texto del badge de workspace
+gap_items_div       = 540.0   # ~2px separación entre iconos
+pad_marco_div       = 540.0   # ~2px grosor del marco exterior (delgado)
+pad_interno_div     = 270.0   # ~4px relleno interior del panel flotante (P_int)
+pad_icono_div       = 360.0   # ~3px relleno simétrico entre celda redondeada e icono (P_icon)
+radio_exterior_div  = 67.5    # ~16px radio exterior (R_ext -> R_int=13 -> R_item=8 -> R_icon=4)

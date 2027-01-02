@@ -1,0 +1,25 @@
+/* Autogenerado desde theme/palette.toml. NO EDITES ESTE ARCHIVO A MANO. */
+:root {
+    --md-fondo: #0d0f14;
+    --md-tarjeta: #13161e;
+    --md-superficie: #1a1e29;
+    --md-hover: #232837;
+    --md-seleccion: #2b3142;
+    --md-borde-inactivo: #3d3932;
+    --md-borde-activo: #d4af6a;
+    --md-acento: #6b8fb8;
+    --md-acento-verde: #6fa882;
+    --md-texto: #d8d2c5;
+    --md-texto-claro: #efeae0;
+
+    --bar-outer-bg: rgba(13, 15, 20, 0.86);
+    --bar-outer-border: rgba(61, 57, 50, 0.94);
+    --bar-inner-bg: rgba(19, 22, 30, 0.62);
+    --bar-inner-border: rgba(212, 175, 106, 0.62);
+    --bar-item-bg: rgba(26, 30, 41, 0.68);
+    --bar-item-idle-bg: rgba(26, 30, 41, 0.45);
+    --bar-item-border: rgba(61, 57, 50, 0.65);
+    --bar-item-hover-bg: rgba(43, 49, 66, 0.80);
+    --bar-item-hover-border: rgba(107, 143, 184, 0.75);
+    --bar-item-active-border: rgba(212, 175, 106, 0.92);
+}
