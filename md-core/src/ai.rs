@@ -117,12 +117,21 @@ pub fn friendly_name(reference: &str) -> String {
 /// Etiqueta orientativa de agente (tool calling). Por familia de modelo, no
 /// medida en el equipo. Vacío = no se sabe. Recibe el nombre del archivo.
 pub fn agent_tag(name: &str) -> &'static str {
+    match classify_agent_capability(name) {
+        Some(false) => " · NO sirve de agente",
+        Some(true) => " · agente ✔",
+        None => "",
+    }
+}
+
+/// Clasificación estructurada de soporte de agente (`tool calling`).
+pub fn classify_agent_capability(name: &str) -> Option<bool> {
     let lower = name.to_lowercase();
     if lower.starts_with("qwen2.5-coder-7b-instruct")
         || lower.starts_with("deepseek-coder")
         || lower.starts_with("deepseek-r1-distill")
     {
-        " · NO sirve de agente"
+        Some(false)
     } else if lower.starts_with("qwen3-")
         || lower.starts_with("gpt-oss-")
         || lower.starts_with("meta-llama-3.1-")
@@ -130,9 +139,183 @@ pub fn agent_tag(name: &str) -> &'static str {
         || lower.starts_with("qwen2.5-7b-instruct")
         || lower.starts_with("qwen2.5-14b-instruct")
     {
-        " · agente ✔"
+        Some(true)
     } else {
-        ""
+        None
+    }
+}
+
+/// Filtro de categoría en el instalador/gestor de LLM.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiCategoryFilter {
+    All,
+    Downloaded,
+    Category(String),
+}
+
+/// Modelo listo para mostrarse en el panel lateral izquierdo de LLM.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AiCatalogItem {
+    pub name: String,
+    pub reference: String,
+    pub file_name: String,
+    pub category: String,
+    pub note: String,
+    pub size_bytes: u64,
+    pub partial_bytes: u64,
+    pub downloaded: bool,
+    pub is_fim: bool,
+    pub agent_capable: Option<bool>,
+    pub heavy_for_ram: bool,
+}
+
+/// Filtra y ordena modelos (descargados primero, luego por relevancia/orden).
+pub fn filter_ai_catalog(
+    items: &[AiCatalogItem],
+    filter: &AiCategoryFilter,
+    query: &str,
+) -> Vec<usize> {
+    let q = query.trim().to_lowercase();
+    let has_query = !q.is_empty();
+
+    let mut hits: Vec<(u8, u8, usize)> = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let cat_ok = match filter {
+            AiCategoryFilter::All => true,
+            AiCategoryFilter::Downloaded => item.downloaded,
+            AiCategoryFilter::Category(cat) => &item.category == cat,
+        };
+        if !cat_ok {
+            continue;
+        }
+        let relevance = if !has_query {
+            0
+        } else {
+            let best = crate::fuzzy::score(&q, &item.name)
+                .or_else(|| item.name.to_lowercase().contains(&q).then_some(2))
+                .or_else(|| item.note.to_lowercase().contains(&q).then_some(3))
+                .or_else(|| item.category.to_lowercase().contains(&q).then_some(4))
+                .or_else(|| item.file_name.to_lowercase().contains(&q).then_some(5));
+            match best {
+                Some(score) => score,
+                None => continue,
+            }
+        };
+        let dl_group = if item.downloaded { 0u8 } else { 1u8 };
+        hits.push((dl_group, relevance, idx));
+    }
+
+    hits.sort_unstable();
+    hits.into_iter().map(|(_, _, idx)| idx).collect()
+}
+
+/// Geometría adaptativa concéntrica para el panel izquierdo del instalador LLM.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AiPanelMetrics {
+    pub outer_border: f32,
+    pub inner_border: f32,
+    pub control_border: f32,
+    pub frame_gap: f32,
+    pub inner_pad: f32,
+    pub card_pad: f32,
+    pub section_gap: f32,
+    pub card_gap: f32,
+    pub left_margin: f32,
+    pub top_margin: f32,
+    pub radius_outer: f32,
+    pub radius_inner: f32,
+    pub radius_control: f32,
+    pub radius_badge: f32,
+    pub window_width: f32,
+    pub window_height: f32,
+    pub status_height: f32,
+    pub slots_height: f32,
+    pub filter_height: f32,
+    pub card_height: f32,
+    pub footer_height: f32,
+    pub font_size_title: f32,
+    pub font_size_normal: f32,
+    pub font_size_small: f32,
+    pub visible_cards: usize,
+}
+
+impl AiPanelMetrics {
+    /// Deriva medidas amplias, legibles y concéntricas según el monitor lógico.
+    pub fn from_screen(screen_w: f32, screen_h: f32) -> Self {
+        let w = screen_w.max(480.0);
+        let h = screen_h.max(480.0);
+
+        let outer_border = 1.0_f32;
+        let inner_border = 1.0_f32;
+        let control_border = 1.0_f32;
+
+        let frame_gap = (h * 0.0046).round().clamp(4.0, 10.0);
+        let inner_pad = (h * 0.0083).round().clamp(6.0, 18.0);
+        let card_pad = (h * 0.0046).round().clamp(4.0, 12.0);
+        let section_gap = (h * 0.0074).round().clamp(6.0, 14.0);
+        let card_gap = (h * 0.0055).round().clamp(4.0, 10.0);
+
+        let left_margin = (h * 0.011).round().clamp(8.0, 24.0);
+        let top_margin = (h * 0.035).round().clamp(16.0, 64.0);
+
+        let radius_outer = (h * 0.0222).round().clamp(18.0, 42.0);
+        let radius_inner = (radius_outer - frame_gap - outer_border).max(0.0);
+        let radius_control = (radius_inner - inner_pad - inner_border).max(0.0);
+        let radius_badge = (radius_control - card_pad - control_border).max(0.0);
+
+        let window_width = (w * 0.33).round().clamp(420.0, 740.0).min(w * 0.90);
+        let status_height = (h * 0.068).round().clamp(58.0, 104.0);
+        let slots_height = (h * 0.068).round().clamp(58.0, 104.0);
+        let filter_height = (h * 0.066).round().clamp(56.0, 100.0);
+        let card_height = (h * 0.058).round().clamp(50.0, 90.0);
+        let footer_height = (h * 0.022).round().clamp(18.0, 36.0);
+        let font_size_title = (h * 0.0145).round().clamp(13.0, 24.0);
+        let font_size_normal = (h * 0.013).round().clamp(12.0, 21.0);
+        let font_size_small = (h * 0.0111).round().clamp(10.5, 18.0);
+
+        let chrome_y = 2.0 * (frame_gap + outer_border + inner_pad + inner_border);
+        let max_panel_h = (h - top_margin - 64.0).max(380.0);
+        let fixed_h = chrome_y
+            + status_height
+            + slots_height
+            + filter_height
+            + footer_height
+            + section_gap * 4.0;
+        let avail_list_h = (max_panel_h - fixed_h).max(card_height * 3.0);
+        let visible_cards =
+            (((avail_list_h + card_gap) / (card_height + card_gap)).floor() as usize).clamp(3, 7);
+
+        let list_h = (visible_cards as f32) * card_height
+            + (visible_cards.saturating_sub(1) as f32) * card_gap;
+        let window_height = (fixed_h + list_h).round();
+
+        Self {
+            outer_border,
+            inner_border,
+            control_border,
+            frame_gap,
+            inner_pad,
+            card_pad,
+            section_gap,
+            card_gap,
+            left_margin,
+            top_margin,
+            radius_outer,
+            radius_inner,
+            radius_control,
+            radius_badge,
+            window_width,
+            window_height,
+            status_height,
+            slots_height,
+            filter_height,
+            card_height,
+            footer_height,
+            font_size_title,
+            font_size_normal,
+            font_size_small,
+            visible_cards,
+        }
     }
 }
 
@@ -437,5 +620,92 @@ FIM_MODEL='/home/ana/models/fim.gguf'
         // Los valores inválidos caen a los valores por defecto.
         assert_eq!(env.chat_ctx, 16384);
         assert_eq!(env.chat_port, 8080);
+    }
+
+    #[test]
+    fn classifies_agent_and_filters_catalog_downloaded_first() {
+        assert_eq!(
+            classify_agent_capability("Qwen3-8B-Q4_K_M.gguf"),
+            Some(true)
+        );
+        assert_eq!(
+            classify_agent_capability("Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf"),
+            Some(false)
+        );
+        assert_eq!(classify_agent_capability("otro.gguf"), None);
+
+        let items = vec![
+            AiCatalogItem {
+                name: "Qwen3 8B".to_owned(),
+                reference: "dl:a/b.gguf".to_owned(),
+                file_name: "b.gguf".to_owned(),
+                category: CAT_THINK.to_owned(),
+                note: "razona".to_owned(),
+                size_bytes: 5 * GIB,
+                partial_bytes: 0,
+                downloaded: false,
+                is_fim: false,
+                agent_capable: Some(true),
+                heavy_for_ram: false,
+            },
+            AiCatalogItem {
+                name: "Qwen2.5-Coder 1.5B".to_owned(),
+                reference: "/models/fim.gguf".to_owned(),
+                file_name: "fim.gguf".to_owned(),
+                category: CAT_FIM.to_owned(),
+                note: "rapido".to_owned(),
+                size_bytes: 2 * GIB,
+                partial_bytes: 0,
+                downloaded: true,
+                is_fim: true,
+                agent_capable: None,
+                heavy_for_ram: false,
+            },
+        ];
+
+        assert_eq!(
+            filter_ai_catalog(&items, &AiCategoryFilter::All, ""),
+            vec![1, 0]
+        );
+        assert_eq!(
+            filter_ai_catalog(&items, &AiCategoryFilter::Downloaded, ""),
+            vec![1]
+        );
+        assert_eq!(
+            filter_ai_catalog(
+                &items,
+                &AiCategoryFilter::Category(CAT_THINK.to_owned()),
+                "razona"
+            ),
+            vec![0]
+        );
+    }
+
+    #[test]
+    fn ai_panel_metrics_are_concentric_and_readable() {
+        for (w, h) in [
+            (1024.0, 768.0),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let m = AiPanelMetrics::from_screen(w, h);
+            assert!(
+                (m.radius_inner - (m.radius_outer - m.frame_gap - m.outer_border).max(0.0)).abs()
+                    < f32::EPSILON
+            );
+            assert!(
+                (m.radius_control - (m.radius_inner - m.inner_pad - m.inner_border).max(0.0)).abs()
+                    < f32::EPSILON
+            );
+            assert!(
+                (m.radius_badge - (m.radius_control - m.card_pad - m.control_border).max(0.0))
+                    .abs()
+                    < f32::EPSILON
+            );
+            assert!(m.window_width <= w * 0.90);
+            assert!(m.font_size_small >= 10.5);
+        }
     }
 }

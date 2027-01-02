@@ -8,9 +8,11 @@ mod clip;
 mod color;
 mod desktop;
 mod digest;
+mod dmenu;
 mod fuzzy;
 mod keybinds;
 mod language;
+mod launcher;
 mod menu;
 mod notify;
 mod palette;
@@ -21,28 +23,40 @@ mod volume;
 mod wallpaper;
 
 pub use ai::{
-    CAT_CODE, CAT_FIM, CAT_GEN, CAT_LIGHT, CAT_LOCAL, CAT_THINK, CATEGORIES, GIB, ModelsEnv,
-    Preset, agent_tag, dl_file, dl_repo, expand_env_vars, friendly_name, gib, parse_models_env,
+    AiCatalogItem, AiCategoryFilter, AiPanelMetrics, CAT_CODE, CAT_FIM, CAT_GEN, CAT_LIGHT,
+    CAT_LOCAL, CAT_THINK, CATEGORIES, GIB, ModelsEnv, Preset, agent_tag, classify_agent_capability,
+    dl_file, dl_repo, expand_env_vars, filter_ai_catalog, friendly_name, gib, parse_models_env,
     parse_preset, preset_bytes, presets, ram_warn,
 };
-pub use clip::{ClipEntry, parse_clip_line, parse_clip_list};
+pub use clip::{
+    ClipEntry, ClipFilter, ClipItem, ClipKind, classify_clip_entry, filter_clip_items,
+    parse_clip_line, parse_clip_list,
+};
 pub use color::{Color, ColorError};
 pub use desktop::{DesktopEntry, IconIndex, data_dirs, discover_desktop_entries, exec_args};
 pub use digest::{TreeDigestError, compute_tree_digest};
+pub use dmenu::parse_dmenu_line;
 pub use fuzzy::{fuzzy, score};
 pub use keybinds::{Keybind, parse_keybinds, to_menu_entries};
 pub use language::{
     Catalog, CatalogError, CatalogReport, Translator, available_languages, base_of, fill,
     load_chain, read_settings_language, validate_language_catalogs,
 };
-pub use menu::{MenuEntry, MenuMode, filter, parse_dmenu_line};
+pub use launcher::{
+    LauncherItem, LauncherMetrics, build_launcher_items, rank_launcher_items, visible_icon_range,
+};
+pub use menu::{MenuEntry, MenuMode, filter};
 pub use notify::{
-    Action, Notification, Urgency, format_menu_line, format_timestamp, parse_actions,
-    parse_utc_offset,
+    Action, Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications,
+    format_menu_line, format_timestamp, parse_actions, parse_utc_offset,
 };
 pub use palette::{Palette, PaletteError};
 pub use pomodoro::{Phase, Pomodoro, PomodoroError, TickEvent};
-pub use process::{ProcessEntry, parse_ps};
+pub use process::{
+    ProcStat, ProcessEntry, ProcessMetrics, RawProcSample, TaskFilter, TaskItem, TaskKind,
+    TaskSort, VisualWindow, build_task_list, clean_cmdline, filter_and_sort_tasks, format_cpu,
+    format_memory, parse_hypr_clients, parse_proc_stat, parse_ps, visible_row_range,
+};
 pub use updates::{Update, load_updates};
 pub use volume::VolumeState;
 pub use wallpaper::{Wallpaper, discover_wallpapers};

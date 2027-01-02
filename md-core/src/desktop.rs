@@ -462,15 +462,16 @@ fn save_desktop_cache(fingerprint: u64, entries: &[DesktopEntry]) {
 }
 
 /// Versión del formato/lógica de `icon_index.json` (subirla invalida cachés previos).
-const ICON_CACHE_VERSION: u32 = 2;
+const ICON_CACHE_VERSION: u32 = 3;
 
-/// Huella de los directorios de iconos (incluye la raíz propia, subdirectorios
-/// y la huella de `.desktop` para invalidar automáticamente al instalar apps).
+/// Huella ligera de los directorios de iconos: revisa la huella de `.desktop`,
+/// cada raíz y únicamente sus subdirectorios de primer nivel (más
+/// `icon-theme.cache` si existe), evitando recorrer miles de archivos en cada
+/// arranque.
 fn icon_cache_fingerprint(roots: &[PathBuf]) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     ICON_CACHE_VERSION.hash(&mut hasher);
     desktop_cache_fingerprint().hash(&mut hasher);
-    let mut visited = HashSet::new();
     for root in roots {
         root.hash(&mut hasher);
         if let Ok(meta) = fs::metadata(root)
@@ -478,43 +479,37 @@ fn icon_cache_fingerprint(roots: &[PathBuf]) -> u64 {
         {
             mtime.hash(&mut hasher);
         }
-        // Recorre directorios (incluidos enlaces simbólicos a directorios sin ciclos).
-        fn walk(
-            dir: &Path,
-            hasher: &mut std::collections::hash_map::DefaultHasher,
-            visited: &mut HashSet<PathBuf>,
-        ) {
-            let canonical = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-            if !visited.insert(canonical) {
-                return;
-            }
-            let Ok(read_dir) = fs::read_dir(dir) else {
-                return;
+        let Ok(read_dir) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut entries: Vec<_> = read_dir.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let Ok(ft) = entry.file_type() else {
+                continue;
             };
-            let mut entries: Vec<_> = read_dir.flatten().collect();
-            entries.sort_by_key(|e| e.file_name());
-            for entry in entries {
-                let Ok(ft) = entry.file_type() else {
-                    continue;
-                };
-                let path = entry.path();
-                let is_dir = if ft.is_symlink() {
-                    fs::metadata(&path).is_ok_and(|meta| meta.is_dir())
-                } else {
-                    ft.is_dir()
-                };
-                if is_dir {
-                    path.hash(hasher);
-                    if let Ok(meta) = fs::metadata(&path)
-                        && let Ok(mtime) = meta.modified()
-                    {
-                        mtime.hash(hasher);
-                    }
-                    walk(&path, hasher, visited);
+            let path = entry.path();
+            let is_dir = if ft.is_symlink() {
+                fs::metadata(&path).is_ok_and(|meta| meta.is_dir())
+            } else {
+                ft.is_dir()
+            };
+            if is_dir {
+                path.hash(&mut hasher);
+                if let Ok(meta) = fs::metadata(&path)
+                    && let Ok(mtime) = meta.modified()
+                {
+                    mtime.hash(&mut hasher);
+                }
+                let cache_file = path.join("icon-theme.cache");
+                if let Ok(meta) = fs::metadata(&cache_file)
+                    && let Ok(mtime) = meta.modified()
+                {
+                    cache_file.hash(&mut hasher);
+                    mtime.hash(&mut hasher);
                 }
             }
         }
-        walk(root, &mut hasher, &mut visited);
     }
     hasher.finish()
 }

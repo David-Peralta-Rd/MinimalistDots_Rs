@@ -141,6 +141,151 @@ pub fn format_menu_line(
     line.chars().take(max_chars).collect()
 }
 
+/// Filtro de pestaña del centro de notificaciones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotifyFilter {
+    All,
+    Critical,
+}
+
+impl NotifyFilter {
+    pub fn next(self) -> Self {
+        match self {
+            Self::All => Self::Critical,
+            Self::Critical => Self::All,
+        }
+    }
+}
+
+/// Filtra `items` (orden más reciente primero) según pestaña y consulta.
+pub fn filter_notifications(
+    items: &[Notification],
+    filter: NotifyFilter,
+    query: &str,
+) -> Vec<usize> {
+    let q = query.trim().to_lowercase();
+    let has_query = !q.is_empty();
+
+    (0..items.len())
+        .rev()
+        .filter(|&idx| {
+            let n = &items[idx];
+            if filter == NotifyFilter::Critical && !n.urgency.is_critical() {
+                return false;
+            }
+            if !has_query {
+                return true;
+            }
+            n.app.to_lowercase().contains(&q)
+                || n.summary.to_lowercase().contains(&q)
+                || n.body.to_lowercase().contains(&q)
+                || crate::fuzzy::score(&q, &n.summary).is_some()
+        })
+        .collect()
+}
+
+/// Geometría adaptativa concéntrica para el panel derecho de notificaciones.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NotifyMetrics {
+    pub outer_border: f32,
+    pub inner_border: f32,
+    pub control_border: f32,
+    pub frame_gap: f32,
+    pub inner_pad: f32,
+    pub card_pad: f32,
+    pub section_gap: f32,
+    pub card_gap: f32,
+    pub right_margin: f32,
+    pub top_margin: f32,
+    pub radius_outer: f32,
+    pub radius_inner: f32,
+    pub radius_control: f32,
+    pub radius_badge: f32,
+    pub window_width: f32,
+    pub window_height: f32,
+    pub header_height: f32,
+    pub toolbar_height: f32,
+    pub card_height: f32,
+    pub footer_height: f32,
+    pub font_size_title: f32,
+    pub font_size_normal: f32,
+    pub font_size_small: f32,
+    pub visible_cards: usize,
+}
+
+impl NotifyMetrics {
+    /// Deriva medidas y radios concéntricos exactos desde las dimensiones lógicas.
+    pub fn from_screen(screen_w: f32, screen_h: f32) -> Self {
+        let w = screen_w.max(480.0);
+        let h = screen_h.max(480.0);
+
+        let outer_border = 1.0_f32;
+        let inner_border = 1.0_f32;
+        let control_border = 1.0_f32;
+
+        let frame_gap = (h * 0.0046).round().clamp(4.0, 10.0);
+        let inner_pad = (h * 0.0083).round().clamp(6.0, 18.0);
+        let card_pad = (h * 0.0046).round().clamp(4.0, 12.0);
+        let section_gap = (h * 0.0074).round().clamp(6.0, 14.0);
+        let card_gap = (h * 0.0055).round().clamp(4.0, 10.0);
+
+        let right_margin = (h * 0.011).round().clamp(8.0, 24.0);
+        let top_margin = (h * 0.035).round().clamp(16.0, 64.0);
+
+        let radius_outer = (h * 0.0222).round().clamp(18.0, 42.0);
+        let radius_inner = (radius_outer - frame_gap - outer_border).max(0.0);
+        let radius_control = (radius_inner - inner_pad - inner_border).max(0.0);
+        let radius_badge = (radius_control - card_pad - control_border).max(0.0);
+
+        let window_width = (w * 0.25).round().clamp(340.0, 560.0).min(w * 0.88);
+        let header_height = (h * 0.035).round().clamp(30.0, 54.0);
+        let toolbar_height = (h * 0.033).round().clamp(28.0, 50.0);
+        let card_height = (h * 0.076).round().clamp(64.0, 120.0);
+        let footer_height = (h * 0.022).round().clamp(18.0, 36.0);
+        let font_size_title = (h * 0.0138).round().clamp(12.0, 22.0);
+        let font_size_normal = (h * 0.0122).round().clamp(11.0, 20.0);
+        let font_size_small = (h * 0.0105).round().clamp(9.5, 17.0);
+
+        let chrome_y = 2.0 * (frame_gap + outer_border + inner_pad + inner_border);
+        let max_panel_h = (h - top_margin - 64.0).max(320.0);
+        let fixed_h = chrome_y + header_height + toolbar_height + footer_height + section_gap * 3.0;
+        let avail_list_h = (max_panel_h - fixed_h).max(card_height * 3.0);
+        let visible_cards =
+            (((avail_list_h + card_gap) / (card_height + card_gap)).floor() as usize).clamp(3, 7);
+
+        let list_h = (visible_cards as f32) * card_height
+            + (visible_cards.saturating_sub(1) as f32) * card_gap;
+        let window_height = (fixed_h + list_h).round();
+
+        Self {
+            outer_border,
+            inner_border,
+            control_border,
+            frame_gap,
+            inner_pad,
+            card_pad,
+            section_gap,
+            card_gap,
+            right_margin,
+            top_margin,
+            radius_outer,
+            radius_inner,
+            radius_control,
+            radius_badge,
+            window_width,
+            window_height,
+            header_height,
+            toolbar_height,
+            card_height,
+            footer_height,
+            font_size_title,
+            font_size_normal,
+            font_size_small,
+            visible_cards,
+        }
+    }
+}
+
 /// Algoritmo de Howard Hinnant: días desde la época civil (1970-01-01) a
 /// `(año, mes, día)`.
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -271,5 +416,75 @@ mod tests {
         let n = notification("línea1\nlínea2\tcolumna");
         let line = format_menu_line(&n, 0, "03/03 09:00", 44);
         assert_eq!(line, "#1  03/03 09:00  [App] Resumen — línea1 líne");
+    }
+
+    #[test]
+    fn filters_notifications_newest_first_and_by_urgency() {
+        let items = vec![
+            Notification {
+                time: 10,
+                app: "Mail".to_owned(),
+                summary: "Hola mundo".to_owned(),
+                body: "detalle".to_owned(),
+                urgency: Urgency::Normal,
+            },
+            Notification {
+                time: 20,
+                app: "Sistema".to_owned(),
+                summary: "Batería baja".to_owned(),
+                body: "10%".to_owned(),
+                urgency: Urgency::Critical,
+            },
+            Notification {
+                time: 30,
+                app: "Chat".to_owned(),
+                summary: "Nuevo mensaje".to_owned(),
+                body: "hola".to_owned(),
+                urgency: Urgency::Low,
+            },
+        ];
+
+        assert_eq!(
+            filter_notifications(&items, NotifyFilter::All, ""),
+            vec![2, 1, 0]
+        );
+        assert_eq!(
+            filter_notifications(&items, NotifyFilter::Critical, ""),
+            vec![1]
+        );
+        assert_eq!(
+            filter_notifications(&items, NotifyFilter::All, "hola"),
+            vec![2, 0]
+        );
+        assert_eq!(NotifyFilter::All.next(), NotifyFilter::Critical);
+        assert_eq!(NotifyFilter::Critical.next(), NotifyFilter::All);
+    }
+
+    #[test]
+    fn notify_metrics_are_concentric_and_fit_screen() {
+        for (w, h) in [
+            (1024.0, 768.0),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+            (2560.0, 1440.0),
+            (3840.0, 2160.0),
+        ] {
+            let m = NotifyMetrics::from_screen(w, h);
+            assert!(
+                (m.radius_inner - (m.radius_outer - m.frame_gap - m.outer_border).max(0.0)).abs()
+                    < f32::EPSILON
+            );
+            assert!(
+                (m.radius_control - (m.radius_inner - m.inner_pad - m.inner_border).max(0.0)).abs()
+                    < f32::EPSILON
+            );
+            assert!(
+                (m.radius_badge - (m.radius_control - m.card_pad - m.control_border).max(0.0))
+                    .abs()
+                    < f32::EPSILON
+            );
+            assert!(m.window_width <= w * 0.88);
+            assert!(m.window_height + m.top_margin < h);
+        }
     }
 }
