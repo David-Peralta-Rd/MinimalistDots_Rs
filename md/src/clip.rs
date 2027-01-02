@@ -20,8 +20,8 @@ use gpui::{
     point, px, size,
 };
 use md_core::{
-    ClipFilter, ClipItem, ClipKind, ProcessMetrics, classify_clip_entry, filter_clip_items,
-    parse_clip_list, visible_row_range,
+    ClipFilter, ClipItem, ClipKind, ListViewport, ProcessMetrics, classify_clip_entry,
+    filter_clip_items, parse_clip_list,
 };
 
 use crate::gpui_theme::GpuiTheme;
@@ -83,7 +83,7 @@ pub(crate) struct ClipView {
     filtered: Vec<usize>,
     filter: ClipFilter,
     query: String,
-    selected: usize,
+    viewport: ListViewport,
     pending_thumbs: HashSet<String>,
     confirm_wipe: Option<Instant>,
     status_msg: Option<(String, bool, Instant)>,
@@ -112,7 +112,7 @@ impl ClipView {
             filtered,
             filter: ClipFilter::All,
             query: String::new(),
-            selected: 0,
+            viewport: ListViewport::new(),
             pending_thumbs: HashSet::new(),
             confirm_wipe: None,
             status_msg: None,
@@ -126,11 +126,9 @@ impl ClipView {
     }
 
     fn ensure_visible_thumbs(&mut self, cx: &mut Context<Self>) {
-        let range = visible_row_range(
-            self.filtered.len(),
-            self.selected,
-            self.metrics.visible_rows,
-        );
+        let range = self
+            .viewport
+            .visible_range(self.filtered.len(), self.metrics.visible_rows);
         for pos in range {
             let Some(&idx) = self.filtered.get(pos) else {
                 continue;
@@ -167,7 +165,7 @@ impl ClipView {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.filtered = filter_clip_items(&self.items, self.filter, &self.query);
-        self.selected = 0;
+        self.viewport.reset();
         self.ensure_visible_thumbs(cx);
         cx.notify();
     }
@@ -180,13 +178,10 @@ impl ClipView {
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.filtered.is_empty() {
-            return;
-        }
-        let max_idx = (self.filtered.len() - 1) as isize;
-        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
-        if next != self.selected {
-            self.selected = next;
+        if self
+            .viewport
+            .move_selection(delta, self.filtered.len(), self.metrics.visible_rows)
+        {
             self.ensure_visible_thumbs(cx);
             cx.notify();
         }
@@ -215,7 +210,8 @@ impl ClipView {
             }
             self.items.remove(idx);
             self.filtered = filter_clip_items(&self.items, self.filter, &self.query);
-            self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+            self.viewport
+                .clamp(self.filtered.len(), self.metrics.visible_rows);
             self.ensure_visible_thumbs(cx);
             cx.notify();
         } else {
@@ -225,7 +221,7 @@ impl ClipView {
     }
 
     fn delete_selected(&mut self, cx: &mut Context<Self>) {
-        if let Some(&idx) = self.filtered.get(self.selected) {
+        if let Some(&idx) = self.filtered.get(self.viewport.selected()) {
             self.delete_item_at(idx, cx);
         }
     }
@@ -239,7 +235,7 @@ impl ClipView {
                 let _ = fs::remove_dir_all(thumb_dir());
                 self.items.clear();
                 self.filtered.clear();
-                self.selected = 0;
+                self.viewport.reset();
                 self.status_msg = Some((
                     self.texts.t("escritorio.historial_borrado"),
                     true,
@@ -274,8 +270,10 @@ impl ClipView {
             return;
         }
         if key.eq_ignore_ascii_case("home") {
-            if self.selected != 0 {
-                self.selected = 0;
+            if self
+                .viewport
+                .select(0, self.filtered.len(), self.metrics.visible_rows)
+            {
                 self.ensure_visible_thumbs(cx);
                 cx.notify();
             }
@@ -283,8 +281,10 @@ impl ClipView {
         }
         if key.eq_ignore_ascii_case("end") {
             let last = self.filtered.len().saturating_sub(1);
-            if self.selected != last {
-                self.selected = last;
+            if self
+                .viewport
+                .select(last, self.filtered.len(), self.metrics.visible_rows)
+            {
                 self.ensure_visible_thumbs(cx);
                 cx.notify();
             }
@@ -300,7 +300,7 @@ impl ClipView {
             return;
         }
         if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
-            self.copy_index(self.selected, window);
+            self.copy_index(self.viewport.selected(), window);
             return;
         }
         if key.eq_ignore_ascii_case("delete") {
@@ -355,14 +355,21 @@ impl ClipView {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Lines(p) => -p.y,
-            ScrollDelta::Pixels(p) => -f32::from(p.y),
+        let changed = match event.delta {
+            ScrollDelta::Lines(p) => {
+                self.viewport
+                    .scroll_lines(-p.y, self.filtered.len(), self.metrics.visible_rows)
+            }
+            ScrollDelta::Pixels(p) => self.viewport.scroll_pixels(
+                -f32::from(p.y),
+                self.metrics.row_height.max(36.0),
+                self.filtered.len(),
+                self.metrics.visible_rows,
+            ),
         };
-        if delta > 0.0 {
-            self.move_selection(1, cx);
-        } else if delta < 0.0 {
-            self.move_selection(-1, cx);
+        if changed {
+            self.ensure_visible_thumbs(cx);
+            cx.notify();
         }
     }
 }
@@ -559,7 +566,8 @@ impl Render for ClipView {
             .child(wipe_btn);
 
         let total_filtered = self.filtered.len();
-        let range = visible_row_range(total_filtered, self.selected, m.visible_rows);
+        let range = self.viewport.visible_range(total_filtered, m.visible_rows);
+        let selected = self.viewport.selected();
         let list_h = (m.visible_rows as f32) * m.row_height
             + (m.visible_rows.saturating_sub(1) as f32) * m.row_gap;
 
@@ -591,7 +599,7 @@ impl Render for ClipView {
                 let Some(item) = self.items.get(idx) else {
                     continue;
                 };
-                let is_selected = pos == self.selected;
+                let is_selected = pos == selected;
 
                 let thumb = if item.kind == ClipKind::Image && !item.id.is_empty() {
                     let path = thumb_path(&item.id);
@@ -683,8 +691,7 @@ impl Render for ClipView {
                         })
                     })
                     .on_hover(cx.listener(move |view, hovered: &bool, _win, cx| {
-                        if *hovered && view.selected != pos {
-                            view.selected = pos;
+                        if *hovered && view.viewport.hover(pos, view.filtered.len()) {
                             cx.notify();
                         }
                     }))

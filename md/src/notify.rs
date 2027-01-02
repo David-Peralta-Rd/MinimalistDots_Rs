@@ -14,8 +14,8 @@ use gpui::{
     point, px, size,
 };
 use md_core::{
-    Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications, format_timestamp,
-    visible_row_range,
+    ListViewport, Notification, NotifyFilter, NotifyMetrics, Urgency, filter_notifications,
+    format_timestamp,
 };
 
 use crate::gpui_theme::GpuiTheme;
@@ -224,7 +224,7 @@ pub(crate) struct NotifyHistoryView {
     filtered: Vec<usize>,
     filter: NotifyFilter,
     query: String,
-    selected: usize,
+    viewport: ListViewport,
     dnd_active: bool,
     utc_offset: i64,
     last_mtime: Option<SystemTime>,
@@ -273,7 +273,7 @@ impl NotifyHistoryView {
             filtered,
             filter: NotifyFilter::All,
             query: String::new(),
-            selected: 0,
+            viewport: ListViewport::new(),
             dnd_active,
             utc_offset,
             last_mtime,
@@ -293,7 +293,8 @@ impl NotifyHistoryView {
             self.notifications = read_history();
             self.last_mtime = current_mtime;
             self.filtered = filter_notifications(&self.notifications, self.filter, &self.query);
-            self.selected = self.selected.min(self.filtered.len().saturating_sub(1));
+            self.viewport
+                .clamp(self.filtered.len(), self.metrics.visible_cards);
             changed = true;
         }
         let dnd_now = is_dnd();
@@ -320,18 +321,15 @@ impl NotifyHistoryView {
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.filtered = filter_notifications(&self.notifications, self.filter, &self.query);
-        self.selected = 0;
+        self.viewport.reset();
         cx.notify();
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.filtered.is_empty() {
-            return;
-        }
-        let max_idx = (self.filtered.len() - 1) as isize;
-        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
-        if next != self.selected {
-            self.selected = next;
+        if self
+            .viewport
+            .move_selection(delta, self.filtered.len(), self.metrics.visible_cards)
+        {
             cx.notify();
         }
     }
@@ -379,7 +377,7 @@ impl NotifyHistoryView {
             if crate::notifd::clear_history().is_ok() {
                 self.notifications.clear();
                 self.filtered.clear();
-                self.selected = 0;
+                self.viewport.reset();
                 self.last_mtime = history_mtime();
                 self.status_msg = Some((
                     self.texts.t("escritorio.historial_borrado"),
@@ -414,16 +412,20 @@ impl NotifyHistoryView {
             return;
         }
         if key.eq_ignore_ascii_case("home") {
-            if self.selected != 0 {
-                self.selected = 0;
+            if self
+                .viewport
+                .select(0, self.filtered.len(), self.metrics.visible_cards)
+            {
                 cx.notify();
             }
             return;
         }
         if key.eq_ignore_ascii_case("end") {
             let last = self.filtered.len().saturating_sub(1);
-            if self.selected != last {
-                self.selected = last;
+            if self
+                .viewport
+                .select(last, self.filtered.len(), self.metrics.visible_cards)
+            {
                 cx.notify();
             }
             return;
@@ -438,7 +440,7 @@ impl NotifyHistoryView {
             return;
         }
         if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
-            self.copy_index(self.selected, cx);
+            self.copy_index(self.viewport.selected(), cx);
             return;
         }
         if key.eq_ignore_ascii_case("backspace") {
@@ -478,14 +480,20 @@ impl NotifyHistoryView {
     }
 
     fn on_scroll(&mut self, event: &ScrollEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        let delta = match event.delta {
-            ScrollDelta::Lines(p) => -p.y,
-            ScrollDelta::Pixels(p) => -f32::from(p.y),
+        let changed = match event.delta {
+            ScrollDelta::Lines(p) => {
+                self.viewport
+                    .scroll_lines(-p.y, self.filtered.len(), self.metrics.visible_cards)
+            }
+            ScrollDelta::Pixels(p) => self.viewport.scroll_pixels(
+                -f32::from(p.y),
+                (self.metrics.card_height * 0.55).clamp(36.0, 56.0),
+                self.filtered.len(),
+                self.metrics.visible_cards,
+            ),
         };
-        if delta > 0.0 {
-            self.move_selection(1, cx);
-        } else if delta < 0.0 {
-            self.move_selection(-1, cx);
+        if changed {
+            cx.notify();
         }
     }
 }
@@ -732,7 +740,8 @@ impl Render for NotifyHistoryView {
             ));
 
         let total_filtered = self.filtered.len();
-        let range = visible_row_range(total_filtered, self.selected, m.visible_cards);
+        let range = self.viewport.visible_range(total_filtered, m.visible_cards);
+        let selected = self.viewport.selected();
         let list_h = (m.visible_cards as f32) * m.card_height
             + (m.visible_cards.saturating_sub(1) as f32) * m.card_gap;
 
@@ -764,7 +773,7 @@ impl Render for NotifyHistoryView {
                 let Some(notif) = self.notifications.get(idx) else {
                     continue;
                 };
-                let is_selected = pos == self.selected;
+                let is_selected = pos == selected;
                 let time_label = format_timestamp(notif.time, self.utc_offset);
                 let (badge_bg, badge_fg) = match notif.urgency {
                     Urgency::Critical => (t.danger_bg, t.danger_text),
@@ -807,8 +816,7 @@ impl Render for NotifyHistoryView {
                         })
                     })
                     .on_hover(cx.listener(move |view, hovered: &bool, _win, cx| {
-                        if *hovered && view.selected != pos {
-                            view.selected = pos;
+                        if *hovered && view.viewport.hover(pos, view.filtered.len()) {
                             cx.notify();
                         }
                     }))

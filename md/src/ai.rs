@@ -30,7 +30,6 @@ use crate::util::notify_send;
 const RAM_MARGIN_GIB: u64 = 3;
 const READY_TIMEOUT_SECS: u64 = 600;
 const DL_CONNECTIONS: &str = "16";
-const APP_NAME: &str = "LLM local";
 
 /// Acción del subcomando `ai`.
 #[derive(Debug, Clone, Subcommand)]
@@ -107,7 +106,7 @@ pub fn run(command: AiCommand) -> Result<(), Box<dyn std::error::Error>> {
             stop(target);
             if target == StopTarget::All {
                 let texts = Texts::load();
-                notify(&texts.t("escritorio.ai_apagado"), "");
+                notify(&texts, &texts.t("escritorio.ai_apagado"), "");
             }
             Ok(())
         }
@@ -256,8 +255,8 @@ fn load_models_env() -> md_core::ModelsEnv {
 // Notificaciones y menús
 // =============================================================================
 
-fn notify(summary: &str, body: &str) {
-    notify_send(APP_NAME, 6000, summary, body);
+fn notify(texts: &Texts, summary: &str, body: &str) {
+    notify_send(&texts.t("escritorio.ai_titulo"), 6000, summary, body);
 }
 
 /// Muestra un menú de una columna y devuelve la etiqueta elegida (`None` si se
@@ -450,14 +449,14 @@ fn wait_ready(port: u16, pid_file: &Path) -> WaitOutcome {
     WaitOutcome::Timeout
 }
 
-fn tail_text(log: &Path) -> String {
+fn tail_text(log: &Path, empty_label: &str) -> String {
     let Ok(text) = std::fs::read_to_string(log) else {
-        return "sin detalle".to_owned();
+        return empty_label.to_owned();
     };
     let lines: Vec<&str> = text.lines().collect();
     let tail: Vec<&str> = lines.iter().rev().take(2).rev().copied().collect();
     if tail.is_empty() {
-        "sin detalle".to_owned()
+        empty_label.to_owned()
     } else {
         tail.join(" ")
     }
@@ -648,6 +647,7 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
     if std::fs::create_dir_all(download_dir()).is_err() {
         let dir = download_dir().display().to_string();
         notify(
+            texts,
             &texts.t_fill("escritorio.ai_sin_crear_dir", &[("dir", &dir)]),
             &texts.t("escritorio.ai_sin_crear_dir_cuerpo"),
         );
@@ -667,6 +667,7 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
     {
         let dir = download_dir().display().to_string();
         notify(
+            texts,
             &texts.t_fill("escritorio.ai_sin_espacio", &[("archivo", &file)]),
             &texts.t_fill(
                 "escritorio.ai_sin_espacio_cuerpo",
@@ -686,19 +687,19 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
         "curl"
     };
     let conexiones = if tool == "aria2c" {
-        format!("{DL_CONNECTIONS} conexiones")
+        texts.t_fill("escritorio.ai_conexiones_multi", &[("n", DL_CONNECTIONS)])
     } else {
-        "1 conexión; instala aria2 para ir más rápido".to_owned()
+        texts.t("escritorio.ai_conexion_unica")
     };
     notify(
+        texts,
         &texts.t_fill(
             "escritorio.ai_descargando",
             &[("modelo", &md_core::friendly_name(&file))],
         ),
-        &format!(
-            "{} GB desde Hugging Face ({}). Pulsa el atajo otra vez para cancelar.",
-            md_core::gib(total),
-            conexiones
+        &texts.t_fill(
+            "escritorio.ai_descarga_aviso",
+            &[("total", &md_core::gib(total)), ("conexiones", &conexiones)],
         ),
     );
 
@@ -718,10 +719,15 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
         0 => {}
         code => {
             notify(
+                texts,
                 &texts.t_fill("escritorio.ai_descarga_fallo", &[("archivo", &file)]),
-                &format!(
-                    "{tool} terminó con código {code}. Revisa tu conexión. (log: {})",
-                    download_log().display()
+                &texts.t_fill(
+                    "escritorio.ai_descarga_fallo_cuerpo",
+                    &[
+                        ("tool", tool),
+                        ("codigo", &code.to_string()),
+                        ("log", &download_log().display().to_string()),
+                    ],
                 ),
             );
             return false;
@@ -731,6 +737,7 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
     let cur = std::fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
     if total >= 1048576 && cur < total * 99 / 100 {
         notify(
+            texts,
             &texts.t_fill("escritorio.ai_descarga_incompleta", &[("archivo", &file)]),
             &texts.t_fill(
                 "escritorio.ai_descarga_incompleta_cuerpo",
@@ -746,6 +753,7 @@ fn download_model(texts: &Texts, reference: &str) -> bool {
         return false;
     }
     notify(
+        texts,
         &texts.t("escritorio.ai_descargado"),
         &md_core::friendly_name(&file),
     );
@@ -1076,6 +1084,7 @@ fn check_deps(texts: &Texts) -> bool {
     }
     let programas = missing.join(" ");
     notify(
+        texts,
         &texts.t("escritorio.ai_faltan_programas"),
         &texts.t_fill(
             "escritorio.ai_faltan_programas_cuerpo",
@@ -1142,8 +1151,15 @@ pub(crate) struct AiRuntimeStatus {
     pub(crate) downloading: Option<(String, u64, u64)>,
 }
 
+fn localized_preset_note(texts: &Texts, preset: &md_core::Preset) -> String {
+    match md_core::preset_note_key(&preset.file) {
+        Some(key) => texts.t(key),
+        None => preset.note.clone(),
+    }
+}
+
 /// Construye el catálogo completo de modelos descargados y descargables.
-pub(crate) fn build_catalog() -> Vec<md_core::AiCatalogItem> {
+pub(crate) fn build_catalog(texts: &Texts) -> Vec<md_core::AiCatalogItem> {
     let presets = md_core::presets();
     let mut items = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
@@ -1176,7 +1192,7 @@ pub(crate) fn build_catalog() -> Vec<md_core::AiCatalogItem> {
             let note = presets
                 .iter()
                 .find(|p| p.file == base)
-                .map(|p| p.note.clone())
+                .map(|p| localized_preset_note(texts, p))
                 .unwrap_or_else(|| file.display().to_string());
             let is_fim = category == md_core::CAT_FIM;
             let reference = file.display().to_string();
@@ -1211,7 +1227,7 @@ pub(crate) fn build_catalog() -> Vec<md_core::AiCatalogItem> {
             reference: format!("dl:{}/{}", preset.repo, preset.file),
             file_name: preset.file.clone(),
             category: preset.category.clone(),
-            note: preset.note.clone(),
+            note: localized_preset_note(texts, preset),
             size_bytes,
             partial_bytes,
             downloaded: false,
@@ -1304,6 +1320,7 @@ pub(crate) fn cancel_active_download(texts: &Texts) {
         let _ = std::fs::remove_file(download_pid_file());
         let _ = std::fs::remove_file(download_info_file());
         notify(
+            texts,
             &texts.t("escritorio.ai_descarga_cancelada"),
             &texts.t("escritorio.ai_descarga_cancelada_cuerpo"),
         );
@@ -1315,6 +1332,7 @@ pub(crate) fn spawn_stop_servers(texts: Texts) {
     std::thread::spawn(move || {
         stop(StopTarget::All);
         notify(
+            &texts,
             &texts.t("escritorio.ai_apagado"),
             &texts.t("escritorio.ai_apagado_cuerpo"),
         );
@@ -1330,11 +1348,11 @@ pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx:
             return;
         }
         if is_running(&big_pid_file()) || is_running(&small_pid_file()) {
-            notify(&texts.t("escritorio.ai_ya_activo"), "");
+            notify(&texts, &texts.t("escritorio.ai_ya_activo"), "");
             return;
         }
         if big == "-" && small == "-" {
-            notify(&texts.t("escritorio.ai_sin_modelos"), "");
+            notify(&texts, &texts.t("escritorio.ai_sin_modelos"), "");
             return;
         }
 
@@ -1354,6 +1372,7 @@ pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx:
         }
 
         notify(
+            &texts,
             &texts.t("escritorio.ai_iniciando"),
             &texts.t("escritorio.ai_cargando"),
         );
@@ -1381,8 +1400,11 @@ pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx:
                 pid_files.push(big_pid_file());
                 logs.push(log);
                 names.push(format!(
-                    "Chat :{} → {}",
-                    env.chat_port,
+                    "{} → {}",
+                    texts.t_fill(
+                        "escritorio.ai_panel_chat_slot",
+                        &[("puerto", &env.chat_port.to_string())],
+                    ),
                     md_core::friendly_name(&big)
                 ));
             }
@@ -1405,8 +1427,11 @@ pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx:
                 pid_files.push(small_pid_file());
                 logs.push(log);
                 names.push(format!(
-                    "Autocomplete :{} → {}",
-                    env.fim_port,
+                    "{} → {}",
+                    texts.t_fill(
+                        "escritorio.ai_panel_fim_slot",
+                        &[("puerto", &env.fim_port.to_string())],
+                    ),
                     md_core::friendly_name(&small)
                 ));
             }
@@ -1420,20 +1445,34 @@ pub(crate) fn spawn_start_servers(texts: Texts, big: String, small: String, ctx:
                 WaitOutcome::Stopped => return,
                 WaitOutcome::Died => {
                     let _ = std::fs::remove_file(&pid_files[i]);
-                    fail_lines.push(format!("{} se cerró: {}", names[i], tail_text(&logs[i])));
+                    let detalle = tail_text(&logs[i], &texts.t("escritorio.ai_sin_detalle"));
+                    fail_lines.push(texts.t_fill(
+                        "escritorio.ai_servidor_cerro",
+                        &[("nombre", &names[i]), ("detalle", &detalle)],
+                    ));
                 }
-                WaitOutcome::Timeout => fail_lines.push(format!(
-                    "{}: sin respuesta (mira {})",
-                    names[i],
-                    logs[i].display()
+                WaitOutcome::Timeout => fail_lines.push(texts.t_fill(
+                    "escritorio.ai_servidor_sin_respuesta",
+                    &[
+                        ("nombre", &names[i]),
+                        ("log", &logs[i].display().to_string()),
+                    ],
                 )),
             }
         }
 
         if fail_lines.is_empty() {
-            notify(&texts.t("escritorio.ai_listo"), &ok_lines.join("\n"));
+            notify(
+                &texts,
+                &texts.t("escritorio.ai_listo"),
+                &ok_lines.join("\n"),
+            );
         } else {
-            notify(&texts.t("escritorio.ai_problemas"), &fail_lines.join("\n"));
+            notify(
+                &texts,
+                &texts.t("escritorio.ai_problemas"),
+                &fail_lines.join("\n"),
+            );
         }
     });
 }
@@ -1448,7 +1487,7 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if is_running(&big_pid_file()) || is_running(&small_pid_file()) {
-        notify(&texts.t("escritorio.ai_ya_activo"), "");
+        notify(&texts, &texts.t("escritorio.ai_ya_activo"), "");
         return Ok(());
     }
 
@@ -1526,7 +1565,7 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if big == "-" && small == "-" {
-        notify(&texts.t("escritorio.ai_sin_modelos"), "");
+        notify(&texts, &texts.t("escritorio.ai_sin_modelos"), "");
         clear_prompt_pid();
         return Ok(());
     }
@@ -1581,6 +1620,7 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     notify(
+        &texts,
         &texts.t("escritorio.ai_iniciando"),
         &texts.t("escritorio.ai_cargando"),
     );
@@ -1606,8 +1646,11 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
         pid_files.push(big_pid_file());
         logs.push(log);
         names.push(format!(
-            "Chat :{} → {}",
-            env.chat_port,
+            "{} → {}",
+            texts.t_fill(
+                "escritorio.ai_panel_chat_slot",
+                &[("puerto", &env.chat_port.to_string())],
+            ),
             md_core::friendly_name(&big)
         ));
     }
@@ -1627,8 +1670,11 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
         pid_files.push(small_pid_file());
         logs.push(log);
         names.push(format!(
-            "Autocomplete :{} → {}",
-            env.fim_port,
+            "{} → {}",
+            texts.t_fill(
+                "escritorio.ai_panel_fim_slot",
+                &[("puerto", &env.fim_port.to_string())],
+            ),
             md_core::friendly_name(&small)
         ));
     }
@@ -1644,20 +1690,34 @@ fn legacy_start_cli() -> Result<(), Box<dyn std::error::Error>> {
             }
             WaitOutcome::Died => {
                 let _ = std::fs::remove_file(&pid_files[i]);
-                fail_lines.push(format!("{} se cerró: {}", names[i], tail_text(&logs[i])));
+                let detalle = tail_text(&logs[i], &texts.t("escritorio.ai_sin_detalle"));
+                fail_lines.push(texts.t_fill(
+                    "escritorio.ai_servidor_cerro",
+                    &[("nombre", &names[i]), ("detalle", &detalle)],
+                ));
             }
-            WaitOutcome::Timeout => fail_lines.push(format!(
-                "{}: sin respuesta (mira {})",
-                names[i],
-                logs[i].display()
+            WaitOutcome::Timeout => fail_lines.push(texts.t_fill(
+                "escritorio.ai_servidor_sin_respuesta",
+                &[
+                    ("nombre", &names[i]),
+                    ("log", &logs[i].display().to_string()),
+                ],
             )),
         }
     }
 
     if fail_lines.is_empty() {
-        notify(&texts.t("escritorio.ai_listo"), &ok_lines.join("\n"));
+        notify(
+            &texts,
+            &texts.t("escritorio.ai_listo"),
+            &ok_lines.join("\n"),
+        );
     } else {
-        notify(&texts.t("escritorio.ai_problemas"), &fail_lines.join("\n"));
+        notify(
+            &texts,
+            &texts.t("escritorio.ai_problemas"),
+            &fail_lines.join("\n"),
+        );
     }
     Ok(())
 }
@@ -2449,7 +2509,7 @@ fn pick_project_dir() -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
             root.display()
         );
         eprintln!("{msg}");
-        notify("Antigravity Proyectos", &msg);
+        notify_send("Antigravity Proyectos", 6000, &msg, "");
         return Ok(None);
     }
 
@@ -2540,7 +2600,7 @@ fn code_antigravity(project_dir: &Path, args: &[String]) -> Result<(), Box<dyn s
     } else {
         let msg = "antigravity no está instalado o no está en PATH.";
         eprintln!("{msg}");
-        notify("Antigravity", msg);
+        notify_send("Antigravity", 6000, msg, "");
         return Ok(());
     };
     launch_detached(bin, project_dir, args)
@@ -2554,7 +2614,7 @@ fn code_ide(
     if !command_exists("antigravity-ide") {
         let msg = "antigravity-ide no está instalado o no está en PATH.";
         eprintln!("{msg}");
-        notify("Antigravity IDE", msg);
+        notify_send("Antigravity IDE", 6000, msg, "");
         return Ok(());
     }
     if detach {

@@ -14,7 +14,7 @@ use gpui::{
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
     point, px, size,
 };
-use md_core::{LauncherItem, LauncherMetrics, exec_args, rank_launcher_items, visible_icon_range};
+use md_core::{LauncherItem, LauncherMetrics, ListViewport, exec_args, rank_launcher_items};
 
 use crate::gpui_theme::GpuiTheme;
 use crate::ui_host::{self, HostState};
@@ -83,7 +83,7 @@ pub(crate) async fn open_window(
 pub(crate) struct LauncherView {
     items: Arc<Vec<LauncherItem>>,
     filtered: Vec<usize>,
-    selected: usize,
+    viewport: ListViewport,
     query: String,
     prompt: SharedString,
     theme: GpuiTheme,
@@ -107,7 +107,7 @@ impl LauncherView {
         Self {
             items,
             filtered,
-            selected: 0,
+            viewport: ListViewport::new(),
             query: String::new(),
             prompt,
             theme,
@@ -118,18 +118,15 @@ impl LauncherView {
 
     fn update_query(&mut self, cx: &mut Context<Self>) {
         self.filtered = rank_launcher_items(&self.items, &self.query);
-        self.selected = 0;
+        self.viewport.reset();
         cx.notify();
     }
 
     fn move_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if self.filtered.is_empty() {
-            return;
-        }
-        let max_idx = (self.filtered.len() - 1) as isize;
-        let next = (self.selected as isize + delta).clamp(0, max_idx) as usize;
-        if next != self.selected {
-            self.selected = next;
+        if self
+            .viewport
+            .move_selection(delta, self.filtered.len(), self.metrics.visible_slots)
+        {
             cx.notify();
         }
     }
@@ -157,7 +154,7 @@ impl LauncherView {
             return;
         }
         if key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("return") {
-            self.launch_index(self.selected, window);
+            self.launch_index(self.viewport.selected(), window);
             return;
         }
         if key.eq_ignore_ascii_case("left") || key.eq_ignore_ascii_case("up") {
@@ -173,16 +170,20 @@ impl LauncherView {
             return;
         }
         if key.eq_ignore_ascii_case("home") {
-            if self.selected != 0 {
-                self.selected = 0;
+            if self
+                .viewport
+                .select(0, self.filtered.len(), self.metrics.visible_slots)
+            {
                 cx.notify();
             }
             return;
         }
         if key.eq_ignore_ascii_case("end") {
             let last = self.filtered.len().saturating_sub(1);
-            if self.selected != last {
-                self.selected = last;
+            if self
+                .viewport
+                .select(last, self.filtered.len(), self.metrics.visible_slots)
+            {
                 cx.notify();
             }
             return;
@@ -240,28 +241,29 @@ impl LauncherView {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let delta = match event.delta {
+        let changed = match event.delta {
             ScrollDelta::Lines(p) => {
-                if p.x.abs() > p.y.abs() {
-                    -p.x
-                } else {
-                    -p.y
-                }
+                let delta = if p.x.abs() > p.y.abs() { -p.x } else { -p.y };
+                self.viewport
+                    .scroll_lines(delta, self.filtered.len(), self.metrics.visible_slots)
             }
             ScrollDelta::Pixels(p) => {
-                let px_x = f32::from(p.x);
-                let px_y = f32::from(p.y);
-                if px_x.abs() > px_y.abs() {
+                let (px_x, px_y) = (f32::from(p.x), f32::from(p.y));
+                let delta = if px_x.abs() > px_y.abs() {
                     -px_x
                 } else {
                     -px_y
-                }
+                };
+                self.viewport.scroll_pixels(
+                    delta,
+                    self.metrics.slot_size.max(36.0),
+                    self.filtered.len(),
+                    self.metrics.visible_slots,
+                )
             }
         };
-        if delta > 0.0 {
-            self.move_selection(1, cx);
-        } else if delta < 0.0 {
-            self.move_selection(-1, cx);
+        if changed {
+            cx.notify();
         }
     }
 }
@@ -271,11 +273,12 @@ impl Render for LauncherView {
         let m = self.metrics;
         let t = self.theme;
         let total = self.filtered.len();
-        let range = visible_icon_range(total, self.selected, m.visible_slots);
+        let range = self.viewport.visible_range(total, m.visible_slots);
+        let selected = self.viewport.selected();
 
         let selected_name = self
             .filtered
-            .get(self.selected)
+            .get(selected)
             .and_then(|&idx| self.items.get(idx))
             .map(|item| item.name.clone())
             .unwrap_or_default();
@@ -283,7 +286,7 @@ impl Render for LauncherView {
         let counter = if total == 0 {
             "0/0".to_owned()
         } else {
-            format!("{}/{}", self.selected + 1, total)
+            format!("{}/{}", selected + 1, total)
         };
 
         let mut icon_row = div()
@@ -314,7 +317,7 @@ impl Render for LauncherView {
                 let Some(item) = self.items.get(item_idx) else {
                     continue;
                 };
-                let is_selected = pos == self.selected;
+                let is_selected = pos == selected;
 
                 let icon_visual = match &item.icon {
                     Some(path) => img(path.clone())
@@ -379,8 +382,7 @@ impl Render for LauncherView {
                         })
                     })
                     .on_hover(cx.listener(move |view, hovered: &bool, _window, cx| {
-                        if *hovered && view.selected != pos {
-                            view.selected = pos;
+                        if *hovered && view.viewport.hover(pos, view.filtered.len()) {
                             cx.notify();
                         }
                     }))
