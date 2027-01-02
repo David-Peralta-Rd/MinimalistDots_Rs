@@ -29,7 +29,7 @@ Rules.forClass("^(swappy|me\\.jtheoof\\.swappy|com\\.gabm\\.satty)$"):custom({
 Rules.forClass("programing-terminal"):custom({
     name = "move-programing-terminal",
     size = "monitor_w/6.1 monitor_h/9.2",
-    move = "monitor_w/1.383 monitor_h/1.127",
+    move = "monitor_w/1.383 monitor_h/1.126",
     float = true,
 })
 
@@ -37,7 +37,7 @@ Rules.forClass("programing-terminal"):custom({
 Rules.forClass("^([Aa]ntigravity(-app)?)$"):custom({
     name  = "move-antigravity",
     size  = "monitor_w/3.45 monitor_h/2.92",
-    move  = "monitor_w*0.002 monitor_h/1.530",
+    move  = "monitor_w*0.002 monitor_h/1.610",
     float = true,
 })
 
